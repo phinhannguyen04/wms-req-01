@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, TriangleAlert } from 'lucide-react'
-import { useDB } from '@/context/FakeDB'
+import { DEMO_USERS, useDB } from '@/context/FakeDB'
 import { useToast } from '@/components/Toast'
 import PageHeader from '@/components/PageHeader'
 import { ProposalBadge } from '@/components/StatusBadge'
@@ -11,7 +11,7 @@ import { Input, Select, Textarea } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { COST_CENTERS, ITEM_BY_NO, PROD_DEPTS, SALES_ORDERS, SO_TEST, STOCS, TRANS_REASONS, TRANS_TYPES, checkB9 } from '@/mockData'
+import { COST_CENTERS, ITEM_BY_NO, PROD_DEPTS, SALES_ORDERS, SO_TEST, STOCS, TRANS_REASONS, checkB9 } from '@/mockData'
 import { buildBomRows } from '@/lib/domain'
 import { cn, fmtQty, round3 } from '@/lib/utils'
 
@@ -57,12 +57,27 @@ export default function PickNew() {
   const chosen = check.filter((c) => c.picked)
   const hasRed = chosen.some((c) => c.red)
 
+  // Các ô suy ra được thì khóa lại, không cho chọn tay
+  const profile = DEMO_USERS.find((u) => u.id === dbc.user)
+  const stocSet = [...new Set(chosen.map((c) => c.r.STOC_NO).filter(Boolean))]
+  const stocLocked = stocSet.length === 1
+  const stocEff = stocLocked ? stocSet[0] : stocSet.includes(h.STOC_NO) ? h.STOC_NO : stocSet[0] ?? h.STOC_NO
+  const deptLocked = !!profile?.DEPT_NO
+  const H = {
+    ...h,
+    STOC_NO: stocEff,
+    TRANS_TYPE: '261', // lĩnh liệu sản xuất luôn là 261
+    DEPT_NO: deptLocked ? profile.DEPT_NO : h.DEPT_NO,
+    COST_CENTER: deptLocked ? profile.COST_CENTER : h.COST_CENTER,
+  }
+  const Lock = ({ children }) => <div className="mt-1 text-[11px] text-muted-foreground">🔒 {children}</div>
+
   const submit = (send) => {
     if (!chosen.length) return toast({ variant: 'error', title: 'Chưa chọn dòng nào' })
     if (hasRed) return toast({ variant: 'error', title: 'Có dòng vi phạm quy tắc B9', description: chosen.find((c) => c.red).red })
     if (chosen.some((c) => !(c.q > 0))) return toast({ variant: 'error', title: 'Số lượng phải > 0' })
     const res = dbc.createPick({
-      header: { ...h, SO: so },
+      header: { ...H, SO: so },
       submit: send,
       lines: chosen.map(({ r, q }) => ({ PRODUCTION_ORDER: r.PRODUCTION_ORDER, ITEM_NO: r.ITEM_NO, REQ_QTY: q, ALLOW_QTY: r.ALLOW_QTY, COL3: r.SO, COL4: r.SIZE, COL5: r.ART, FINISH_QTY: r.FINISH_QTY, REQ_QTY_BOM: r.REQ_QTY })),
     })
@@ -139,11 +154,26 @@ export default function PickNew() {
         <Card className="max-w-3xl"><CardHeader><CardTitle>Bước 3 — Thông tin phiếu ({chosen.length} dòng)</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
-              <Field label="STOC_NO"><Select value={h.STOC_NO} onChange={(e) => setH({ ...h, STOC_NO: e.target.value })}>{Object.entries(STOCS).map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</Select></Field>
-              <Field label="DEPT_NO"><Select value={h.DEPT_NO} onChange={(e) => setH({ ...h, DEPT_NO: e.target.value })}>{PROD_DEPTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
-              <Field label="COST_CENTER"><Select value={h.COST_CENTER} onChange={(e) => setH({ ...h, COST_CENTER: e.target.value })}>{Object.entries(COST_CENTERS).map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</Select></Field>
+              <Field label="STOC_NO">
+                <Select value={stocEff} disabled={stocLocked} onChange={(e) => setH({ ...h, STOC_NO: e.target.value })}>
+                  {(stocLocked ? [stocEff] : stocSet.length ? stocSet : Object.keys(STOCS)).map((k) => <option key={k} value={k}>{k} · {STOCS[k] || k}</option>)}
+                </Select>
+                {stocLocked ? <Lock>Suy ra từ kho tồn của các dòng vật liệu đã chọn</Lock>
+                  : stocSet.length > 1 ? <div className="mt-1 text-[11px] text-amber-700">Các dòng thuộc {stocSet.length} kho — chọn kho (nên tách phiếu theo kho)</div> : null}
+              </Field>
+              <Field label="DEPT_NO">
+                <Select value={H.DEPT_NO} disabled={deptLocked} onChange={(e) => setH({ ...h, DEPT_NO: e.target.value })}>{PROD_DEPTS.map((d) => <option key={d}>{d}</option>)}</Select>
+                {deptLocked ? <Lock>Theo tài khoản {profile.id}</Lock> : <div className="mt-1 text-[11px] text-amber-700">Tài khoản này chưa gắn bộ phận — chọn tay</div>}
+              </Field>
+              <Field label="COST_CENTER">
+                <Select value={H.COST_CENTER} disabled={deptLocked} onChange={(e) => setH({ ...h, COST_CENTER: e.target.value })}>{Object.entries(COST_CENTERS).map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</Select>
+                {deptLocked && <Lock>Theo tài khoản {profile.id}</Lock>}
+              </Field>
               <Field label="REQ_DATE"><Input type="date" value={h.REQ_DATE} onChange={(e) => setH({ ...h, REQ_DATE: e.target.value })} /></Field>
-              <Field label="TRANS_TYPE"><Select value={h.TRANS_TYPE} onChange={(e) => setH({ ...h, TRANS_TYPE: e.target.value })}>{TRANS_TYPES.map((t) => <option key={t}>{t}</option>)}</Select></Field>
+              <Field label="TRANS_TYPE">
+                <Select value="261" disabled><option value="261">261</option></Select>
+                <Lock>Lĩnh liệu sản xuất luôn là 261</Lock>
+              </Field>
               <Field label="TRANS_REASON"><Select value={h.TRANS_REASON} onChange={(e) => setH({ ...h, TRANS_REASON: e.target.value })}>{Object.entries(TRANS_REASONS).map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</Select></Field>
             </div>
             <Field label="REMARK"><Textarea value={h.REMARK} onChange={(e) => setH({ ...h, REMARK: e.target.value })} /></Field>

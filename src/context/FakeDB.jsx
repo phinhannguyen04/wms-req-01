@@ -6,7 +6,8 @@ import { approvedLevels, issueApproved, requiredLevels, supplementRatio } from '
 const Ctx = createContext(null)
 export const useDB = () => useContext(Ctx)
 export const DEMO_USERS = [
-  { id: 'APH_941', role: 'Xưởng — người lập' },
+  // DEPT_NO / COST_CENTER gắn với tài khoản xưởng (giả định: phiếu của xưởng nào thì mang bộ phận + trung tâm chi phí của xưởng đó)
+  { id: 'APH_941', role: 'Xưởng — người lập', DEPT_NO: '4001IP2FA', COST_CENTER: 'C400040023' },
   { id: 'QL_NGUYEN.A', role: 'Quản lý — người duyệt' },
   { id: 'KHO_TRAN.D', role: 'Thủ kho — người phát' },
 ] // tài khoản demo, không có trong DB thật

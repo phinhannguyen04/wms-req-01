@@ -37,7 +37,7 @@ Nút **Đặt lại dữ liệu** (sidebar) khôi phục mock ban đầu; reload
 
 ## Quy trình lĩnh liệu nội bộ (đã cập nhật)
 
-1. **Xưởng lập** (`APH_941`): `/pick/new` → chọn SO → chọn dòng BOM → Gửi duyệt (STATUS 5).
+1. **Xưởng lập** (`APH_941`): `/pick/new` → chọn SO → chọn dòng BOM → Gửi duyệt (STATUS 5). Ở bước 3, các ô suy ra được bị **khóa**: `STOC_NO` (theo kho tồn của dòng đã chọn), `DEPT_NO` + `COST_CENTER` (gắn với tài khoản xưởng — giả định), `TRANS_TYPE` = 261. Chỉ còn `REQ_DATE`, `TRANS_REASON`, `REMARK` để nhập.
 2. **Quản lý duyệt** (`QL_NGUYEN.A`): Hàng chờ duyệt → Duyệt (STATUS 7). Người duyệt không được trùng người lập.
 3. **Thủ kho phát** (`KHO_TRAN.D`): mở phiếu → **Phát đủ phần còn lại** (một chạm). Số lượng đã điền sẵn = `REQ − FINISH`, chỉ sửa khi phát thiếu. B9 vẫn kiểm tra lúc phát. Người phát không được trùng người lập hoặc người duyệt.
 
