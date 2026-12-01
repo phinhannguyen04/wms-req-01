@@ -1,0 +1,44 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="Trang-1" id="uln75mpIv3oqXQSj22Gd">
+    <mxGraphModel dx="1959" dy="651" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-1" parent="1" style="swimlane;swimlaneCorners=1;childLayout=stackLayout;horizontal=1;startSize=50;horizontalStack=0;rounded=1;fontSize=14;fontStyle=0;strokeWidth=2;resizeParent=0;resizeLast=1;shadow=0;dashed=0;align=center;arcSize=4;whiteSpace=wrap;html=1;" value="MES010M" vertex="1">
+          <mxGeometry height="250" width="160" x="200" y="240" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-2" parent="8ljV-7Wf6VLT82XC-ugn-1" style="align=left;strokeColor=none;fillColor=none;spacingLeft=4;spacingRight=4;fontSize=12;verticalAlign=top;rotatable=0;part=1;html=1;whiteSpace=wrap;" value="+id&lt;br&gt;+production_order&lt;div&gt;+sales_order&lt;/div&gt;&lt;div&gt;+order_date&lt;/div&gt;&lt;div&gt;+material_no&lt;/div&gt;&lt;div&gt;+material_name&lt;br&gt;+material_specifications&lt;/div&gt;&lt;div&gt;+qty&lt;/div&gt;&lt;div&gt;+qty_finish&lt;/div&gt;&lt;div&gt;+qty_bad&lt;br&gt;+qty_bf&lt;/div&gt;&lt;div&gt;+status&lt;/div&gt;&lt;div&gt;+org&lt;br&gt;&lt;br&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="200" width="160" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-3" parent="1" style="swimlane;swimlaneCorners=1;childLayout=stackLayout;horizontal=1;startSize=50;horizontalStack=0;rounded=1;fontSize=14;fontStyle=0;strokeWidth=2;resizeParent=0;resizeLast=1;shadow=0;dashed=0;align=center;arcSize=4;whiteSpace=wrap;html=1;" value="BASE001M" vertex="1">
+          <mxGeometry height="140" width="160" x="460" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-4" parent="8ljV-7Wf6VLT82XC-ugn-3" style="align=left;strokeColor=none;fillColor=none;spacingLeft=4;spacingRight=4;fontSize=12;verticalAlign=top;rotatable=0;part=1;html=1;whiteSpace=wrap;" value="+id&lt;div&gt;+org_code&lt;/div&gt;&lt;div&gt;+org_name&lt;br&gt;+udf02&lt;br&gt;+udf01&lt;/div&gt;" vertex="1">
+          <mxGeometry height="90" width="160" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-5" edge="1" parent="1" source="8ljV-7Wf6VLT82XC-ugn-4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=1;entryY=0.5;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;endArrow=ERmany;endFill=0;" target="8ljV-7Wf6VLT82XC-ugn-1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-6" connectable="0" parent="8ljV-7Wf6VLT82XC-ugn-5" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="org = org_code" vertex="1">
+          <mxGeometry relative="1" x="-0.0766" y="-1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-7" parent="1" style="swimlane;swimlaneCorners=1;childLayout=stackLayout;horizontal=1;startSize=50;horizontalStack=0;rounded=1;fontSize=14;fontStyle=0;strokeWidth=2;resizeParent=0;resizeLast=1;shadow=0;dashed=0;align=center;arcSize=4;whiteSpace=wrap;html=1;" value="MES010A4" vertex="1">
+          <mxGeometry height="250" width="160" x="-80" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-8" parent="8ljV-7Wf6VLT82XC-ugn-7" style="align=left;strokeColor=none;fillColor=none;spacingLeft=4;spacingRight=4;fontSize=12;verticalAlign=top;rotatable=0;part=1;html=1;whiteSpace=wrap;" value="+id&lt;br&gt;+production_order&lt;br&gt;+material_no&lt;br&gt;+material_name&lt;div&gt;+material_no2&lt;br&gt;+material_name2&lt;br&gt;+process_no&lt;br&gt;+qty&lt;/div&gt;&lt;div&gt;+qty2&lt;br&gt;+qty3&lt;/div&gt;&lt;div&gt;+qty4&lt;br&gt;+org&lt;/div&gt;&lt;div&gt;+wastage_rate&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="200" width="160" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-11" edge="1" parent="1" source="8ljV-7Wf6VLT82XC-ugn-8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.25;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;startArrow=ERmany;startFill=0;endArrow=none;endFill=0;" target="8ljV-7Wf6VLT82XC-ugn-2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-12" connectable="0" parent="8ljV-7Wf6VLT82XC-ugn-11" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="production_order = production_order" vertex="1">
+          <mxGeometry relative="1" x="-0.16" y="-1" as="geometry">
+            <mxPoint x="41" as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
