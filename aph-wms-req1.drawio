@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net">
   <diagram name="Trang-1" id="uln75mpIv3oqXQSj22Gd">
-    <mxGraphModel dx="1959" dy="651" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+    <mxGraphModel dx="2185" dy="1950" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -25,7 +25,7 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="8ljV-7Wf6VLT82XC-ugn-7" parent="1" style="swimlane;swimlaneCorners=1;childLayout=stackLayout;horizontal=1;startSize=50;horizontalStack=0;rounded=1;fontSize=14;fontStyle=0;strokeWidth=2;resizeParent=0;resizeLast=1;shadow=0;dashed=0;align=center;arcSize=4;whiteSpace=wrap;html=1;" value="MES010A4" vertex="1">
-          <mxGeometry height="250" width="160" x="-80" y="10" as="geometry" />
+          <mxGeometry height="250" width="160" x="-85" y="10" as="geometry" />
         </mxCell>
         <mxCell id="8ljV-7Wf6VLT82XC-ugn-8" parent="8ljV-7Wf6VLT82XC-ugn-7" style="align=left;strokeColor=none;fillColor=none;spacingLeft=4;spacingRight=4;fontSize=12;verticalAlign=top;rotatable=0;part=1;html=1;whiteSpace=wrap;" value="+id&lt;br&gt;+production_order&lt;br&gt;+material_no&lt;br&gt;+material_name&lt;div&gt;+material_no2&lt;br&gt;+material_name2&lt;br&gt;+process_no&lt;br&gt;+qty&lt;/div&gt;&lt;div&gt;+qty2&lt;br&gt;+qty3&lt;/div&gt;&lt;div&gt;+qty4&lt;br&gt;+org&lt;/div&gt;&lt;div&gt;+wastage_rate&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;" vertex="1">
           <mxGeometry height="200" width="160" y="50" as="geometry" />
@@ -36,6 +36,42 @@
         <mxCell id="8ljV-7Wf6VLT82XC-ugn-12" connectable="0" parent="8ljV-7Wf6VLT82XC-ugn-11" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="production_order = production_order" vertex="1">
           <mxGeometry relative="1" x="-0.16" y="-1" as="geometry">
             <mxPoint x="41" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-13" parent="1" style="swimlane;swimlaneCorners=1;childLayout=stackLayout;horizontal=1;startSize=50;horizontalStack=0;rounded=1;fontSize=14;fontStyle=0;strokeWidth=2;resizeParent=0;resizeLast=1;shadow=0;dashed=0;align=center;arcSize=4;whiteSpace=wrap;html=1;" value="WMS_PICK_M" vertex="1">
+          <mxGeometry height="240" width="160" x="430" y="-230" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-14" parent="8ljV-7Wf6VLT82XC-ugn-13" style="align=left;strokeColor=none;fillColor=none;spacingLeft=4;spacingRight=4;fontSize=12;verticalAlign=top;rotatable=0;part=1;html=1;whiteSpace=wrap;" value="+pick_no&lt;div&gt;+ord_id&lt;br&gt;+stoc_id&lt;br&gt;+pick_type&lt;br&gt;+dept_no&lt;br&gt;+cost_center&lt;br&gt;+trans_type&lt;br&gt;+req_date&lt;br&gt;+remark&lt;br&gt;+trans_reason&lt;br&gt;+status&lt;br&gt;+interface_no&lt;/div&gt;" vertex="1">
+          <mxGeometry height="190" width="160" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-21" edge="1" parent="1" source="8ljV-7Wf6VLT82XC-ugn-15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.25;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;endArrow=ERmany;endFill=0;" target="8ljV-7Wf6VLT82XC-ugn-8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-22" connectable="0" parent="8ljV-7Wf6VLT82XC-ugn-21" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="meterial_no2 = item_no" vertex="1">
+          <mxGeometry relative="1" x="0.0364" y="-2" as="geometry">
+            <mxPoint x="2" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-23" edge="1" parent="1" source="8ljV-7Wf6VLT82XC-ugn-15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;endArrow=ERmany;endFill=0;" target="8ljV-7Wf6VLT82XC-ugn-1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-24" connectable="0" parent="8ljV-7Wf6VLT82XC-ugn-23" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="production_order=production_order" vertex="1">
+          <mxGeometry relative="1" x="-0.0833" y="1" as="geometry">
+            <mxPoint x="9" y="-5" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-15" parent="1" style="swimlane;swimlaneCorners=1;childLayout=stackLayout;horizontal=1;startSize=50;horizontalStack=0;rounded=1;fontSize=14;fontStyle=0;strokeWidth=2;resizeParent=0;resizeLast=1;shadow=0;dashed=0;align=center;arcSize=4;whiteSpace=wrap;html=1;" value="WMS_PICK_D" vertex="1">
+          <mxGeometry height="220" width="160" x="200" y="-100" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-16" parent="8ljV-7Wf6VLT82XC-ugn-15" style="align=left;strokeColor=none;fillColor=none;spacingLeft=4;spacingRight=4;fontSize=12;verticalAlign=top;rotatable=0;part=1;html=1;whiteSpace=wrap;" value="+pick_no&lt;br&gt;+pick_seq&lt;br&gt;+reserved_no&lt;div&gt;+reserved_seq&lt;br&gt;+item_no&lt;br&gt;+req_qty&lt;br&gt;+allow_qty&lt;br&gt;+finish_qty&lt;br&gt;+note&lt;br&gt;+production_order&lt;br&gt;+sap_sync_date&lt;/div&gt;" vertex="1">
+          <mxGeometry height="170" width="160" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-18" edge="1" parent="1" source="8ljV-7Wf6VLT82XC-ugn-14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;endArrow=ERmany;endFill=0;" target="8ljV-7Wf6VLT82XC-ugn-16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="8ljV-7Wf6VLT82XC-ugn-19" connectable="0" parent="8ljV-7Wf6VLT82XC-ugn-18" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="pick_no = pick_no" vertex="1">
+          <mxGeometry relative="1" x="-0.1375" y="2" as="geometry">
+            <mxPoint x="1" y="-20" as="offset" />
           </mxGeometry>
         </mxCell>
       </root>
