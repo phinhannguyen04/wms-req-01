@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { buildInitialDB, nextNo, overQtyOf, checkB9, SALES_ORDERS } from '@/mockData'
-import { fmtDate, round3 } from '@/lib/utils'
-import { approvedLevels, issueApproved, requiredLevels, supplementRatio } from '@/lib/domain'
+import { fmtDate, fmtQty, round3 } from '@/lib/utils'
+import { approvedLevels, batchOfPo, issueApproved, requiredLevels, shelfStockOf, supplementRatio } from '@/lib/domain'
 
 const Ctx = createContext(null)
 export const useDB = () => useContext(Ctx)
@@ -230,9 +230,13 @@ export function FakeDBProvider({ children }) {
     },
     // ---------------- Màn 2: giao hàng liên xưởng ----------------
     createDelivery(rows) {
-      // rows: [{po, qty}]
+      // rows: [{po, qty, remaining}] — mỗi po là 1 dòng gom (PO · SEQ · SO)
       const d = get()
-      for (const r of rows) if (!(r.qty > 0) || r.qty > r.remaining) return fail('Do not exceed the maximum number of orders!')
+      for (const r of rows) {
+        if (!(r.qty > 0) || r.qty > r.remaining) return fail('Do not exceed the maximum number of orders!')
+        const sh = shelfStockOf(d, r.po)
+        if (r.qty > sh.qty) return fail(`Số lượng xuất vượt tồn kệ: ${r.po.ITEM_NO} / ${batchOfPo(r.po)} / ${sh.row?.SHELF_NO || 'không có kệ'} (tồn ${fmtQty(sh.qty)}, xuất ${fmtQty(r.qty)}).`)
+      }
       const groups = {}
       rows.forEach((r) => { (groups[r.po.ORDER_NO] ||= []).push(r) })
       const made = []
@@ -241,16 +245,17 @@ export function FakeDBProvider({ children }) {
         Object.entries(groups).forEach(([orderNo, rs]) => {
           const no = nextNo('OUTH', n.ISSUE_M.map((m) => m.ISSUE_NO))
           const t = nowS()
-          const org = rs[0].po.ORG_ID
+          const org = rs[0].po.ORG_ID // PO_M.ORG_ID: xưởng giao = xưởng phát
           const lines = rs.map((r, k) => {
-            const st = n.STOC_LOCATION.find((s) => s.ORG_ID === org && s.ITEM_NO === r.po.ITEM_NO && s.BATCH_NO === r.po.SALES_ORDER)
-            return { ISSUE_NO: no, ISSUE_SEQ: k + 1, ORG_ID: org, STOC_NO: st?.STOC_NO || '3001', SOURCE_NO: orderNo, SOURCE_SEQ: r.po.ORDER_SEQ, ITEM_NO: r.po.ITEM_NO, PR_UNIT: '', BATCH_NO: r.po.SALES_ORDER, LOCATION_CODE: st?.SHELF_NO || '', OV_QTY: r.qty, NOTE: '', INSERT_DATE: t, LAST_DATE: t, P_SRC_NO: r.po.SALES_ORDER, P_ITEM_NO: '' }
+            const st = shelfStockOf(n, r.po).row
+            return { ISSUE_NO: no, ISSUE_SEQ: k + 1, ORG_ID: org, STOC_NO: st?.STOC_NO || '3001', SOURCE_NO: orderNo, SOURCE_SEQ: r.po.ORDER_SEQ, ITEM_NO: r.po.ITEM_NO, PR_UNIT: r.po.PR_UNIT, BATCH_NO: batchOfPo(r.po), LOCATION_CODE: st?.SHELF_NO || '', OV_QTY: r.qty, NOTE: '', INSERT_DATE: t, LAST_DATE: t, P_SRC_NO: r.po.SALES_ORDER, P_ITEM_NO: '' }
           })
           n = {
             ...n,
-            ISSUE_M: [{ ISSUE_NO: no, ORG_ID: org, STOC_NO: lines[0].STOC_NO, ISSUE_TYPE: 'GS', ISSUE_DATE: t.slice(0, 10) + ' 00:00', SOURCE_NO: orderNo, DEPT_NO: '', COST_CENTER: '', TRANS_TYPE: 'Z01', REMARK: '', STATUS: '1', INSERT_USER: me(), INSERT_DATE: t, REVIEW_USER: '', REVIEW_DATE: '', LAST_USER: me(), LAST_DATE: t, CREATE_TYPE: 'B', TRANS_REASON: '0000', IN_ORG_ID: '4001', COL3: 'N', COL4: 'GH' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'), COL5: '', VOUCHER_NO: '', RECV_USER: '', RECV_DATE: '' }, ...n.ISSUE_M],
+            // TRANS_TYPE của phiếu GS: chưa xác nhận → để trống (không tự đặt mã)
+            ISSUE_M: [{ ISSUE_NO: no, ORG_ID: org, STOC_NO: lines[0].STOC_NO, ISSUE_TYPE: 'GS', ISSUE_DATE: t.slice(0, 10) + ' 00:00', SOURCE_NO: orderNo, DEPT_NO: '', COST_CENTER: '', TRANS_TYPE: '', REMARK: '', STATUS: '1', INSERT_USER: me(), INSERT_DATE: t, REVIEW_USER: '', REVIEW_DATE: '', LAST_USER: me(), LAST_DATE: t, CREATE_TYPE: 'B', TRANS_REASON: '0000', IN_ORG_ID: rs[0].po.IN_ORG_ID, COL3: 'N', COL4: String(Math.floor(Math.random() * 1e8)).padStart(8, '0'), COL5: '', VOUCHER_NO: '', RECV_USER: '', RECV_DATE: '' }, ...n.ISSUE_M],
             ISSUE_D: [...n.ISSUE_D, ...lines],
-            ISSUE_SALEORDER: [...n.ISSUE_SALEORDER, ...rs.map((r) => ({ ISSUE_NO: no, SOURCE_SEQ: r.po.ORDER_SEQ, SALE_ORDER: r.po.SALES_ORDER, OV_QTY: r.qty }))],
+            ISSUE_SALEORDER: [...n.ISSUE_SALEORDER, ...rs.map((r, k) => ({ ISSUE_NO: no, ISSUE_SEQ: k + 1, PLAN_SEQ: r.po.PLAN_SEQ, SOURCE_NO: orderNo, SOURCE_SEQ: r.po.ORDER_SEQ, SALE_ORDER: r.po.SALES_ORDER, LOCATION_CODE: lines[k].LOCATION_CODE, OV_QTY: r.qty }))],
           }
           made.push(no)
         })

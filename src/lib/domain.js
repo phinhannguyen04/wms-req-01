@@ -81,11 +81,20 @@ export function getPending(db) {
   return out.map((p) => ({ ...p, overdue: hoursSince(p.date) > OVERDUE_HOURS, waitH: hoursSince(p.date) })).sort((a, b) => a.date.localeCompare(b.date))
 }
 
-/** Mỗi dòng ISSUE_D: còn lại của PO 45 = ORD_QTY - SUM(OV_QTY phiếu STATUS 7). */
+/** Còn lại của 1 dòng gom (PO 45 · SEQ · SO) = ORD_QTY (BDM_PURCHASE_ORDER_D) − Σ WMS_ISSUE_SALEORDER.OV_QTY của phiếu STATUS 7 (nối SOURCE_NO + SOURCE_SEQ + SALE_ORDER). */
 export function poRemaining(db, po) {
   const okIssues = new Set(db.ISSUE_M.filter((m) => m.STATUS === '7' && m.SOURCE_NO === po.ORDER_NO).map((m) => m.ISSUE_NO))
   const issued = db.ISSUE_SALEORDER.filter((s) => okIssues.has(s.ISSUE_NO) && s.SOURCE_SEQ === po.ORDER_SEQ && s.SALE_ORDER === po.SALES_ORDER).reduce((a, s) => a + s.OV_QTY, 0)
   return { issued: round3(issued), remaining: round3(po.ORD_QTY - issued) }
+}
+
+/** BATCH_NO của dòng xuất: SO nếu IS_MTO = 'Y', ngược lại là số PO (theo code WMS). */
+export const batchOfPo = (po) => (po.IS_MTO === 'Y' ? po.SALES_ORDER : po.ORDER_NO)
+
+/** Tồn kệ ở xưởng phát cho dòng PO: dòng WMS_STOC_LOCATION đầu tiên khớp (xưởng phát, mã liệu, lô). Người dùng thật phải chọn lô/kệ; demo chỉ gợi ý. */
+export function shelfStockOf(db, po) {
+  const row = db.STOC_LOCATION.find((s) => s.ORG_ID === po.ORG_ID && s.ITEM_NO === po.ITEM_NO && s.BATCH_NO === batchOfPo(po)) || null
+  return { row, qty: row ? row.STOC_QTY : 0 }
 }
 
 /** Dữ liệu hao hụt chuẩn hóa: phiếu bổ sung đề xuất + dòng PICK_D có TRANS_REASON khác '0000'. */

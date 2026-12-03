@@ -34,6 +34,7 @@ Nút **Đặt lại dữ liệu** (sidebar) khôi phục mock ban đầu; reload
 | 3 issue STATUS 7 chưa có VOUCHER_NO | `/issue` → tick "STATUS 7 chưa có VOUCHER_NO" |
 | Lỗi "Chỉ xem xét các đơn đặt hàng mới!" | `/issue` → nút **Hợp lệ** trên phiếu STATUS 7 |
 | Lỗi "Do not exceed the maximum number of orders!" | `/transfer` → nhập SL > còn lại → Tạo phiếu giao |
+| Lỗi "Số lượng xuất vượt tồn kệ" | `/transfer` → dòng có ô **Tồn kệ** màu đỏ → nhập SL > tồn → Tạo phiếu giao |
 
 ## Quy trình lĩnh liệu nội bộ (đã cập nhật)
 
@@ -53,7 +54,7 @@ Phân bố 60 phiếu VPP: 33 (99+OA3), 17 (7+OA3), 2 (99+OA4/5), 2 (STATUS 1), 
 1. **INTERFACE_NO ↔ PICK_TYPE**: MM036H1/MM036D/MM036G1 = `PICK_TYPE 1` (lĩnh, số `C1…`), MM036H2 = `2` (trả sản xuất, số `R1…`), MM036E = `3` (số `2025…`). Câu gốc "MM036H2 trả liệu loại 1" mơ hồ.
 2. **B9 trên màn 1 (chưa có PICK_NO)**: `sumFinish` tính theo `PRODUCTION_ORDER + ITEM_NO` trên mọi dòng PICK_D chưa xóa, `sumReq` = REQ_QTY của BOM. Khi kho phát (đã có PICK_NO) thì tính đúng `PICK_NO + ITEM_NO` như code WMS.
 3. `OVER_RATE` được dùng như **tỷ lệ** (0.05–0.3) vì công thức gốc là `OVER_RATE * UDF02`; mô tả cột ghi "số lượng MAX" mâu thuẫn với công thức.
-4. `NEED_DATE` (ngày cần của PO, để mô phỏng chu kỳ Hằng ngày/Hằng tuần) và `RECV_USER/RECV_DATE` là giả định/đề xuất. `TRANS_TYPE` của phiếu xuất ngoài loại A lấy ngẫu nhiên trong danh sách mã đã cho.
+4. `RECV_USER/RECV_DATE` là đề xuất. Chu kỳ Hằng ngày/Hằng tuần là giả định, lọc theo `PLAN_DATE` (cột thật của `BDM_PURCHASE_ORDER_ITEM`). `TRANS_TYPE` của phiếu `GS` để trống vì chưa xác nhận mã. `TRANS_TYPE` của phiếu xuất ngoài loại A lấy ngẫu nhiên trong danh sách mã đã cho.
 5. Tên DEPT 003756/003729 = "P2/P1.VĂN PHÒNG XƯỞNG" (prompt ghi "P2...", "P1...").
 6. Phiếu ADJUST STATUS `1` coi là "chờ duyệt"; duyệt xong → `7` (không áp hiệu ứng lên tồn).
 7. Phiếu ISSUE STATUS `5` có log `APPROVE` = "đã duyệt, có tác vụ soạn hàng" (STATUS vẫn 5 đến khi Xuất). Lưu ý STATUS 5 thật = "kẹt khóa chờ SAP".
@@ -70,12 +71,19 @@ Cột form là **suy luận của tôi** từ tên form, cần đối chiếu v�
 |---|---|---|
 | Dashboard | PICK_M, ISSUE_M, ADJUST_STOC_M, T_WMS_LOGISTICS_PICK_M, (đề xuất) SUPPLEMENT_M, APPROVAL_LOG | — (tổng hợp) |
 | Màn 1 · Lĩnh liệu nội bộ (`/pick`, `/pick/new`) | WMS_PICK_M/D, MES010M, MES010A4, WMS_STOC_LOCATION, MMS_MATERIAL_DEFAULT_STORAGE, WMS_ISSUE_M/D, (đề xuất) WMS_APPROVAL_LOG | **F_WMS_Production_Picking**, **WMS_Pick_Auto**, **RPT_PICK_STOCQTY** |
-| Màn 2 · Lĩnh liệu ngoài xưởng (`/transfer`) | BDM_PURCHASE_ORDER_ITEM/_D, WMS_ISSUE_SALEORDER, WMS_ISSUE_M/D, WMS_TO_SAP_LIST, (đề xuất) RECV_USER/RECV_DATE | **F_WMS_StockMaterial_Transfer**, **F_WMS_Bottom_IssueByPickNo**, **F_WMS_Material_Receipt** |
+| Màn 2 · Lĩnh liệu ngoài xưởng (`/transfer`) | BDM_PURCHASE_ORDER_M/ITEM/_D (xưởng giao = `_M.ORG_ID`, xưởng nhận = `_ITEM.ORG_ID`, `PLAN_DATE`), WMS_ISSUE_SALEORDER, WMS_ISSUE_M/D, WMS_TO_SAP_LIST, (đề xuất) RECV_USER/RECV_DATE | **F_WMS_StockMaterial_Transfer**, **F_WMS_Bottom_IssueByPickNo**, **F_WMS_Material_Receipt** |
 | Màn 3 · Bất thường & bổ sung (`/supplement`) | (đề xuất) WMS_SUPPLEMENT_M/D; WMS_PICK_D.TRANS_REASON; WMS_ADJUST_STOC_M/D | **F_WMS_Stoc_Adjust** (phần ADBH) |
 | Màn 4 · Phiếu xuất hàng (`/issue`) | WMS_ISSUE_M/D, WMS_STOC_LOCATION, WMS_TO_SAP_LIST, (đề xuất) WMS_APPROVAL_LOG | **F_WMS_Miscellaneous_Issue**, **F_WMS_Production_Picking**, **RPT_PICK_STOCQTY** |
 | VPP / hậu cần (`/vpp`) | T_WMS_LOGISTICS_PICK_M/D, WMS_ISSUE_M (LO) | **F_WMS_Logistics_Issue**, **F_WMS_Logistics_IssueOut** |
 | Hàng chờ duyệt (`/approvals`) | (đề xuất) WMS_APPROVAL_LOG + cột OA_* của VPP | — |
 | Báo cáo hao hụt (`/waste`) | WMS_PICK_D, WMS_PICK_M, (đề xuất) WMS_SUPPLEMENT_M/D | — |
+
+## Màn 2 sau khi đối chiếu code/tài liệu thiết kế WMS
+
+- Gom nhu cầu theo **dòng kế hoạch** (PO · SEQ · PLAN_SEQ · SO), không theo dòng PO. Xưởng phát lấy từ đầu PO (`_M.ORG_ID`), xưởng nhận từ `_ITEM.ORG_ID`.
+- Thêm cột **Đơn vị** và **Tồn kệ**; SL xuất mặc định = min(Còn lại, Tồn kệ), người dùng sửa theo hàng thực xuất. Chặn vượt Còn lại và vượt tồn kệ.
+- Demo vẫn **gợi ý** lô/kệ (dòng tồn đầu tiên), form WMS thật bắt người dùng chọn lô, kệ, kho phát; chưa có work center (kho nhận 9998).
+- Cột Đồng bộ SAP đọc `WMS_TO_SAP_LIST.IS_SYNC` theo `ISSUE_NO`, không dùng `VOUCHER_NO`.
 
 ## Lệch so với prompt gốc
 

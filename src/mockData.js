@@ -277,30 +277,46 @@ export function nextNo(prefix, existing, width = 8) {
 const newIssueNo = () => { let n; do { n = 'OUTH' + padN(ri(24000000, 24300000), 8) } while (usedIssue.has(n)); usedIssue.add(n); return n }
 const vno = () => 'OV' + padN(ri(0, 99999999), 8)
 
-// PO 45 (BDM_PURCHASE_ORDER_ITEM) — chuyển giao intra-company
+// PO 45 — chuyển giao liên xưởng, mô phỏng 3 bảng SAP đồng bộ về:
+//   BDM_PURCHASE_ORDER_M    : ORG_ID = xưởng GIAO, INTERFACE_NO = 'STO'
+//   BDM_PURCHASE_ORDER_ITEM : ORG_ID = xưởng NHẬN, STOC_NO = kho nhận, ITEM_NO, PR_UNIT, PLAN_DATE (kế hoạch giao), IS_MTO, SALES_ORDER
+//   BDM_PURCHASE_ORDER_D    : dòng kế hoạch theo SO (PLAN_SEQ, SALES_ORDER, ORD_QTY)
+// Mỗi phần tử PO45 = 1 dòng _D (đơn vị của bảng gom nhu cầu), kèm các cột lấy từ _M/_ITEM.
 const PO45 = []
 {
   const srcOrgs = ['4011', '4021', '4002']
   const used = new Set()
   for (let p = 0; p < 12; p++) {
     let no; do { no = '45' + padN(ri(0, 99999999), 8) } while (used.has(no)); used.add(no)
-    const org = srcOrgs[p % 3]
+    const org = srcOrgs[p % 3] // PO_M.ORG_ID (xưởng giao)
+    const planDate = ago(24 * (p % 4 === 0 ? 0 : p % 4 === 1 ? -3 : p % 4 === 2 ? 1 : -10)).slice(0, 10) // PO_ITEM.PLAN_DATE
     const nSeq = ri(2, 3)
     for (let k = 0; k < nSeq; k++) {
-      const so = SALES[(p + k) % SALES.length]
+      const so1 = SALES[(p + k) % SALES.length]
       const it = pickOf(itemsOfSO[(p + k) % SALES.length])
-      const ord = q3(40, 220)
-      PO45.push({
-        ORDER_NO: no, ORDER_SEQ: (k + 1) * 10, ORG_ID: org, IN_ORG_ID: '4001', ITEM_NO: it.ITEM_NO, SALES_ORDER: so.SALES_ORDER, ORD_QTY: ord,
-        NEED_DATE: ago(24 * (p % 4 === 0 ? 0 : p % 4 === 1 ? -3 : p % 4 === 2 ? 1 : -10)).slice(0, 10), // giả định (ĐỀ XUẤT)
+      const isMto = p === 4 ? 'N' : 'Y' // PO số 5: không MTO → BATCH_NO = số PO (ca kiểm thử)
+      const sos = (p + k) % 3 === 0 ? [so1] : [so1, SALES[(p + k + 1) % SALES.length]] // 1–2 dòng kế hoạch theo SO
+      sos.forEach((so, pl) => {
+        const ord = q3(40, 220)
+        const row = {
+          ORDER_NO: no, ORDER_SEQ: (k + 1) * 10, PLAN_SEQ: pl + 1,
+          ORG_ID: org, IN_ORG_ID: '4001', STOC_IN: '1000',
+          ITEM_NO: it.ITEM_NO, PR_UNIT: ITEM_BY_NO[it.ITEM_NO].PR_UNIT, IS_MTO: isMto,
+          SALES_ORDER: so.SALES_ORDER, ORD_QTY: ord, PLAN_DATE: planDate,
+        }
+        PO45.push(row)
+        const batch = isMto === 'Y' ? so.SALES_ORDER : no
+        const stocN = org === '4002' ? '3000' : '3001'
+        let st = STOC_LOCATION.find((r) => r.ORG_ID === org && r.ITEM_NO === it.ITEM_NO && r.BATCH_NO === batch)
+        if (!st) {
+          st = {
+            ORG_ID: org, STOC_NO: stocN, ITEM_NO: it.ITEM_NO, BATCH_NO: batch, SHELF_NO: `C-0${ri(1, 9)}-0${ri(1, 6)}`,
+            STOC_QTY: round3(ord * 1.4), INSERT_DATE: ago(24 * 30), LAST_DATE: ago(5), ITEM_LRPZ: 'N', STOC_QTY_L: null, STOC_QTY_R: null,
+          }
+          STOC_LOCATION.push(st)
+        }
+        if (p === 2 && k === 0 && pl === 0) { st.STOC_QTY = round3(ord * 0.25); row._LOW_STOCK = true } // ca kiểm thử: tồn kệ < còn lại
       })
-      const stocN = org === '4002' ? '3000' : '3001'
-      if (!STOC_LOCATION.find((r) => r.ORG_ID === org && r.ITEM_NO === it.ITEM_NO && r.BATCH_NO === so.SALES_ORDER)) {
-        STOC_LOCATION.push({
-          ORG_ID: org, STOC_NO: stocN, ITEM_NO: it.ITEM_NO, BATCH_NO: so.SALES_ORDER, SHELF_NO: `C-0${ri(1, 9)}-0${ri(1, 6)}`,
-          STOC_QTY: round3(ord * 1.4), INSERT_DATE: ago(24 * 30), LAST_DATE: ago(5), ITEM_LRPZ: 'N', STOC_QTY_L: null, STOC_QTY_R: null,
-        })
-      }
     }
   }
 }
@@ -377,12 +393,14 @@ for (let i = 0; i < 80; i++) {
     finalize({ ...base, STOC_NO: pk.STOC_NO, SOURCE_NO: pk.PICK_NO, DEPT_NO: pk.DEPT_NO, COST_CENTER: pk.COST_CENTER, TRANS_TYPE: pk.TRANS_TYPE, CREATE_TYPE: 'A', COL3: pickOf(['Y', 'N']) }, lines)
   } else if (t === 'GS') {
     const po = PO45[gsIdx++]
-    const lines = [{ SOURCE_SEQ: po.ORDER_SEQ, ITEM_NO: po.ITEM_NO, BATCH_NO: po.SALES_ORDER, LOCATION_CODE: '', OV_QTY: round3(po.ORD_QTY * (0.25 + rnd() * 0.35)), P_SRC_NO: po.SALES_ORDER }]
-    const st = STOC_LOCATION.find((r) => r.ORG_ID === po.ORG_ID && r.ITEM_NO === po.ITEM_NO && r.BATCH_NO === po.SALES_ORDER)
+    const batch = po.IS_MTO === 'Y' ? po.SALES_ORDER : po.ORDER_NO // theo code WMS: SO nếu MTO, ngược lại số PO
+    const lines = [{ SOURCE_SEQ: po.ORDER_SEQ, ITEM_NO: po.ITEM_NO, BATCH_NO: batch, LOCATION_CODE: '', OV_QTY: round3(po.ORD_QTY * (0.25 + rnd() * 0.35)), P_SRC_NO: po.SALES_ORDER }]
+    const st = STOC_LOCATION.find((r) => r.ORG_ID === po.ORG_ID && r.ITEM_NO === po.ITEM_NO && r.BATCH_NO === batch)
     lines[0].LOCATION_CODE = st?.SHELF_NO || ''
-    const h = { ...base, ORG_ID: po.ORG_ID, STOC_NO: st?.STOC_NO || '3001', SOURCE_NO: po.ORDER_NO, IN_ORG_ID: po.IN_ORG_ID, CREATE_TYPE: 'A', TRANS_TYPE: 'Z01', COL3: 'Y', COL4: 'GH' + digits(8), COL5: '' }
+    // TRANS_TYPE của phiếu GS: CHƯA xác nhận (tài liệu nói 311 hoặc 641/541) → để trống như dữ liệu mock Oracle
+    const h = { ...base, ORG_ID: po.ORG_ID, STOC_NO: st?.STOC_NO || '3001', SOURCE_NO: po.ORDER_NO, IN_ORG_ID: po.IN_ORG_ID, CREATE_TYPE: 'A', TRANS_TYPE: '', COL3: 'Y', COL4: digits(8), COL5: '' }
     finalize(h, lines)
-    if (status === '7' || status === '1') ISSUE_SALEORDER.push({ ISSUE_NO: no, SOURCE_SEQ: po.ORDER_SEQ, SALE_ORDER: po.SALES_ORDER, OV_QTY: lines[0].OV_QTY, _ORDER_NO: po.ORDER_NO })
+    if (status === '7' || status === '1') ISSUE_SALEORDER.push({ ISSUE_NO: no, ISSUE_SEQ: 1, PLAN_SEQ: po.PLAN_SEQ, SOURCE_NO: po.ORDER_NO, SOURCE_SEQ: po.ORDER_SEQ, SALE_ORDER: po.SALES_ORDER, LOCATION_CODE: st?.SHELF_NO || '', OV_QTY: lines[0].OV_QTY })
   } else {
     const nL = ri(1, 3)
     const rows = Array.from({ length: nL }, () => pickOf(stockPool))

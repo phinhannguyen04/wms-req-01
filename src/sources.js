@@ -23,11 +23,14 @@ export const SOURCES = {
   transfer: {
     title: 'Màn 2 — Lĩnh liệu ngoài xưởng & phân xưởng',
     tables: [
-      { name: 'BDM_PURCHASE_ORDER_ITEM / _D', form: 'PO 45 intra-company', fields: ['ORDER_NO', 'ORDER_SEQ', 'ORG_ID', 'ITEM_NO', 'ORD_QTY', 'SALES_ORDER', '+NEED_DATE'], note: 'Tên cột ORG_ID/IN_ORG_ID/NEED_DATE trong bảng PO chưa xác nhận; NEED_DATE là giả định để mô phỏng chu kỳ Hằng ngày/Hằng tuần.' },
-      { name: 'WMS_ISSUE_SALEORDER', form: 'F_WMS_StockMaterial_Transfer', fields: ['ISSUE_NO', 'SOURCE_SEQ', 'SALE_ORDER', 'OV_QTY'], note: 'Chỉ tính phiếu ISSUE STATUS = 7.' },
-      { name: 'WMS_ISSUE_M', form: 'F_WMS_Bottom_IssueByPickNo / F_WMS_Material_Receipt', fields: ['ISSUE_NO', 'ISSUE_TYPE = GS', 'STATUS', 'CREATE_TYPE', 'ORG_ID', 'IN_ORG_ID', 'SOURCE_NO', 'REVIEW_USER', 'REVIEW_DATE', 'COL4 (số phiếu giao hàng)', 'VOUCHER_NO', '+RECV_USER', '+RECV_DATE'], note: 'Chữ ký xưởng nhận (RECV_USER/RECV_DATE) là ĐỀ XUẤT MỚI.' },
-      { name: 'WMS_ISSUE_D', form: 'Giấy xác nhận giao hàng', fields: ['ISSUE_NO', 'ISSUE_SEQ', 'ITEM_NO', 'BATCH_NO', 'LOCATION_CODE', 'OV_QTY'] },
-      { name: 'WMS_TO_SAP_LIST', form: 'Đồng bộ SAP', fields: ['VOUCHER_NO', 'IS_SYNC (N/S/X)', 'SAP_MESSAGE'] },
+      { name: 'BDM_PURCHASE_ORDER_M', form: 'PO 45 (STO) — đầu PO', fields: ['ORDER_NO', 'ORG_ID (xưởng GIAO)', 'INTERFACE_NO = STO'], note: 'Đồng bộ từ SAP (ZMM032). Mock Oracle có bảng này; app lấy xưởng phát từ đây.' },
+      { name: 'BDM_PURCHASE_ORDER_ITEM', form: 'PO 45 — dòng theo mã liệu', fields: ['ORDER_NO', 'ORDER_SEQ', 'ORG_ID (xưởng NHẬN)', 'STOC_NO (kho nhận)', 'ITEM_NO', 'PR_UNIT', 'PLAN_DATE', 'IS_MTO'], note: 'ORG_ID là "Nhà máy nhận liệu" (comment cột). PLAN_DATE là cột thật; chu kỳ Hằng ngày/Hằng tuần là giả định.' },
+      { name: 'BDM_PURCHASE_ORDER_D', form: 'PO 45 — dòng kế hoạch theo SO', fields: ['ORDER_NO', 'ORDER_SEQ', 'PLAN_SEQ', 'SALES_ORDER', 'ORD_QTY'], note: 'ORD_QTY dùng trong lưới là của bảng này (theo từng SO).' },
+      { name: 'WMS_ISSUE_SALEORDER', form: 'F_WMS_StockMaterial_Transfer', fields: ['ISSUE_NO', 'ISSUE_SEQ', 'PLAN_SEQ', 'SOURCE_NO', 'SOURCE_SEQ', 'SALE_ORDER', 'LOCATION_CODE', 'OV_QTY'], note: 'Còn lại = ORD_QTY − Σ OV_QTY, chỉ tính phiếu ISSUE STATUS = 7.' },
+      { name: 'WMS_ISSUE_M', form: 'F_WMS_Issue (tab Chuyển giao phát hàng bằng đơn SO)', fields: ['ISSUE_NO', 'ISSUE_TYPE = GS', 'STATUS (1 → 7)', 'CREATE_TYPE', 'ORG_ID (xưởng phát)', 'IN_ORG_ID (xưởng nhận)', 'STOC_NO (kho phát)', 'SOURCE_NO (số PO)', 'REVIEW_USER (Người duyệt)', 'REVIEW_DATE', 'COL4 (Mã đơn gởi hàng)', '+RECV_USER', '+RECV_DATE'], note: 'TRANS_TYPE phiếu GS chưa xác nhận (để trống). Chữ ký xưởng nhận (RECV_USER/RECV_DATE) là ĐỀ XUẤT MỚI, chưa có trong Oracle.' },
+      { name: 'WMS_ISSUE_D', form: 'Giấy xác nhận giao hàng', fields: ['ISSUE_NO', 'ISSUE_SEQ', 'SOURCE_NO', 'SOURCE_SEQ', 'ITEM_NO', 'PR_UNIT', 'BATCH_NO', 'LOCATION_CODE', 'OV_QTY'], note: 'BATCH_NO = SO nếu IS_MTO = Y, ngược lại là số PO. Demo tự gợi ý lô/kệ.' },
+      { name: 'WMS_STOC_LOCATION', form: 'Tồn kệ (CheckStockShelfQty)', fields: ['ORG_ID', 'STOC_NO', 'ITEM_NO', 'BATCH_NO', 'SHELF_NO', 'STOC_QTY'], note: 'Số xuất không được vượt tồn kệ.' },
+      { name: 'WMS_TO_SAP_LIST', form: 'Đồng bộ SAP', fields: ['VOUCHER_NO (= ISSUE_NO)', 'IS_SYNC (N/S/I/E)', 'SAP_MESSAGE'], note: 'Tra theo ISSUE_NO; không có dòng = chưa có gì để đẩy lên SAP.' },
     ],
   },
   supplement: {
