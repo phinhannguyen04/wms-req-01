@@ -8,13 +8,14 @@ import SlideOver from '@/components/SlideOver'
 import { StatusBadge, ProposalBadge } from '@/components/StatusBadge'
 import { FilterSelect, KV } from '@/components/Field'
 import { PrintButton, QR } from '@/components/PrintQR'
+import IssueModeToggle from '@/components/IssueModeToggle'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ITEM_BY_NO, ORGS } from '@/mockData'
-import { batchOfPo, poRemaining, shelfStockOf } from '@/lib/domain'
+import { batchOfPo, poRemaining, rollStat, shelfStockOf } from '@/lib/domain'
 import { cn, fmtQty } from '@/lib/utils'
 
 export default function Transfer() {
@@ -54,7 +55,7 @@ export default function Transfer() {
     { key: 'issued', header: 'OV_QTY đã xuất', num: true },
     { key: 'remaining', header: 'Còn lại', num: true, render: (r) => <b className="num">{fmtQty(r.remaining)}</b> },
     { key: 'stock', header: <span>Tồn kệ<div className="text-[10px] font-normal text-muted-foreground">xưởng phát · gợi ý</div></span>, sortValue: (r) => r.stock.qty, render: (r) => (
-      <div className="text-right"><span className={cn('num', r.stock.qty < r.remaining && 'font-semibold text-red-600')}>{fmtQty(r.stock.qty)}</span><div className="num text-[10px] text-muted-foreground">{r.stock.row ? `${r.stock.row.SHELF_NO} · lô ${batchOfPo(r)}` : 'không có kệ'}</div></div>
+      <div className="text-right"><span className={cn('num', r.stock.qty < r.remaining && 'font-semibold text-red-600')}>{fmtQty(r.stock.qty)}</span><div className="num text-[10px] text-muted-foreground">{r.stock.row ? `${r.stock.row.SHELF_NO} · lô ${batchOfPo(r)}` : 'không có kệ'}</div>{r.stock.row && rollStat(db, r.stock.row).n > 0 && <div className="num text-[10px] text-amber-700">{rollStat(db, r.stock.row).n} cuộn · {fmtQty(rollStat(db, r.stock.row).sum)}</div>}</div>
     ) },
     { key: 'q', header: <span>SL xuất thực tế<div className="text-[10px] font-normal text-muted-foreground">sửa theo hàng thực</div></span>, sortable: false, render: (r) => {
       const v = qtyOf(r)
@@ -119,9 +120,9 @@ function Delivery({ no, onClose }) {
       </div>
       <div className="rounded-md border">
         <Table>
-          <TableHeader><TableRow><TableHead>SEQ</TableHead><TableHead>ITEM_NO</TableHead><TableHead>BATCH_NO</TableHead><TableHead>LOCATION_CODE</TableHead><TableHead className="text-right">OV_QTY</TableHead><TableHead>Đơn vị</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>SEQ</TableHead><TableHead>ITEM_NO</TableHead><TableHead>BATCH_NO</TableHead><TableHead>LOCATION_CODE</TableHead><TableHead>LABLE_ID</TableHead><TableHead className="text-right">OV_QTY</TableHead><TableHead>Đơn vị</TableHead></TableRow></TableHeader>
           <TableBody>{lines.map((l) => (
-            <TableRow key={l.ISSUE_SEQ}><TableCell className="num text-xs">{l.ISSUE_SEQ}</TableCell><TableCell><div className="num text-xs">{l.ITEM_NO}</div><div className="text-xs text-muted-foreground">{ITEM_BY_NO[l.ITEM_NO]?.ITEM_NAME}</div></TableCell><TableCell className="num text-xs">{l.BATCH_NO}</TableCell><TableCell className="num text-xs">{l.LOCATION_CODE}</TableCell><TableCell className="num text-right">{fmtQty(l.OV_QTY)}</TableCell><TableCell className="num text-xs">{l.PR_UNIT}</TableCell></TableRow>))}</TableBody>
+            <TableRow key={l.ISSUE_SEQ}><TableCell className="num text-xs">{l.ISSUE_SEQ}</TableCell><TableCell><div className="num text-xs">{l.ITEM_NO}</div><div className="text-xs text-muted-foreground">{ITEM_BY_NO[l.ITEM_NO]?.ITEM_NAME}</div></TableCell><TableCell className="num text-xs">{l.BATCH_NO}</TableCell><TableCell className="num text-xs">{l.LOCATION_CODE}</TableCell><TableCell className="num text-xs">{l.LABLE_ID || <span className="font-sans text-muted-foreground">—</span>}{l.CUT_NOTE && <span className="ml-1 font-sans text-amber-700">✂ {l.CUT_NOTE}</span>}</TableCell><TableCell className="num text-right">{fmtQty(l.OV_QTY)}</TableCell><TableCell className="num text-xs">{l.PR_UNIT}</TableCell></TableRow>))}</TableBody>
         </Table>
       </div>
       <div className="grid grid-cols-2 gap-4">
@@ -129,6 +130,7 @@ function Delivery({ no, onClose }) {
         <SignBox title="Xưởng nhận — ký nhận" user={m.RECV_USER} date={m.RECV_DATE} note="RECV_USER / RECV_DATE" proposal />
       </div>
       <div className="flex items-center gap-2 text-sm">Đồng bộ SAP (WMS_TO_SAP_LIST): {sap ? <StatusBadge type="SYNC" code={sap.IS_SYNC} /> : <Badge variant="warning">Chưa có dòng đẩy SAP</Badge>}</div>
+      {['1', '5'].includes(m.STATUS) && <IssueModeToggle />}
       <div className="no-print mt-auto flex flex-wrap justify-end gap-2 border-t pt-3">
         <PrintButton label="In giấy giao hàng" />
         {m.STATUS === '7' && sap && sap.IS_SYNC !== 'S' && <Button variant="outline" onClick={() => report(dbc.syncSap(no), 'Đã đồng bộ SAP (mô phỏng)')}>Đồng bộ SAP</Button>}

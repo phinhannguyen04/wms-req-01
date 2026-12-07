@@ -90,14 +90,18 @@ Phân bố theo `WMS_PICK_M` (800 phiếu):
 - Các mã `TRANS_TYPE` kiểu `261/262/541/542/201` giống **movement type của SAP MM** (261 = xuất cho lệnh sản xuất, 262 = đảo 261…) **[Suy ra]**; các mã `Z..` là mã tùy biến của công ty, chưa biết nghĩa.
 - Việc gán `INTERFACE_NO` ↔ `PICK_TYPE` trong mock là **giả định** (xem mục "Các giả định" trong README.md).
 
-### 2.4. Lĩnh liệu đề xuất (app demo) thay đổi gì về SAP?
+### 2.4. Lĩnh liệu đề xuất (app demo) thay đổi gì?
 
-| Bước | Hiện trạng | Đề xuất trong app | Tương tác SAP |
+Giấy được ký **trước** khi phiếu sang `WMS_PICK_M/D`, nên WMS không thêm lớp duyệt (không cần `WMS_PICK_APPROVAL`, không chặn phát theo trạng thái duyệt).
+
+| Bước | Hiện trạng | Đề xuất | Tương tác SAP |
 |---|---|---|---|
-| Lập phiếu | SAP tạo, in giấy | **Xưởng tự lập** trên `/pick/new` (chọn SO → BOM → dòng cần lĩnh) | **Không có** — `INTERFACE_NO`, `RESERVED_NO`, `RESERVED_SEQ` để trống |
-| Duyệt | Ký tay trên giấy | **Duyệt điện tử** (STATUS 5 → 7) | Không |
-| Phát liệu | Thủ kho tra tay | Một chạm "Phát đủ phần còn lại", B9 vẫn kiểm | Không |
-| Trừ tồn SAP | Qua `WMS_TO_SAP_LIST` | Giữ nguyên | **Có**, như hiện trạng |
+| Lập nhu cầu theo SO | SAP tạo, in giấy | **Phía SAP**: lập và duyệt điện tử thay chữ ký giấy (cần bộ phận SAP xác nhận khả năng) | Có — ngoài phạm vi WMS |
+| Duyệt | Ký tay trên giấy, trước khi sang WMS | Như trên, trên SAP | Có |
+| Nhận đơn | ZMM033 → `WMS_PICK_M/D` (STATUS 7) | Giữ nguyên | Giữ nguyên |
+| Tra theo SO + tồn kho | Kho tra tay | Màn `/pick` chỉ đọc: lọc SO, cột Tồn kho, "còn cần phát" | Không |
+| Phát liệu | Thủ kho nhập lô/kệ | Một chạm "Phát đủ phần còn lại"; chọn theo lô / theo cuộn; B9 vẫn kiểm | Không đổi (post bằng `RESERVED_NO`) |
+| Trừ tồn SAP | Qua `WMS_TO_SAP_LIST` | Giữ nguyên | Có, như hiện trạng |
 
 ### 2.5. ⚠ Rủi ro lớn nhất — **[Chưa biết]**
 

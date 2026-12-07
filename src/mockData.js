@@ -179,8 +179,8 @@ export const poInfo = (po) => PO_INDEX[po]
 // =====================================================================================
 const PICK_M = []
 const PICK_D = []
-const ifacePlan = [...Array(38).fill('MM036H1'), ...Array(20).fill('MM036D'), ...Array(10).fill('MM036G1'), ...Array(3).fill('MM036H2'), 'MM036E']
-  .sort(() => rnd() - 0.5) // 72 phiếu SAP + 8 phiếu nội bộ = 80
+const ifacePlan = [...Array(46).fill('MM036H1'), ...Array(20).fill('MM036D'), ...Array(10).fill('MM036G1'), ...Array(3).fill('MM036H2'), 'MM036E']
+  .sort(() => rnd() - 0.5) // 80 phiếu, tất cả do SAP lập + duyệt rồi đồng bộ xuống (STATUS 7)
 let ifaceCursor = 0
 const usedPick = new Set()
 function newPickNo(type) {
@@ -202,8 +202,9 @@ function addPickLine(pickNo, seqIdx, po, bom, o = {}) {
     PRODUCTION_ORDER: po, IS_DELETE: o.IS_DELETE ?? (rnd() < 0.07 ? 'X' : ''), SAP_SYNC_DATE: o.SAP_SYNC_DATE ?? '', FALLBACK_QTY: 0,
   })
 }
-const INTERNAL_IDX = new Set([2, 5, 9, 14, 21, 27, 33, 40]) // 8 phiếu nội bộ (ĐỀ XUẤT MỚI)
-const INTERNAL_STATUS = { 2: '5', 5: '5', 9: '5', 14: '1', 21: '7', 27: '7', 33: '7', 40: '7' }
+// Không còn phiếu "nội bộ" do WMS tự lập: nhu cầu lãnh theo SO tạo + duyệt ở SAP rồi đồng bộ xuống WMS_PICK_M/D.
+const INTERNAL_IDX = new Set()
+const INTERNAL_STATUS = {}
 for (let i = 0; i < 80; i++) {
   const internal = INTERNAL_IDX.has(i)
   const iface = internal ? '' : ifacePlan[ifaceCursor++]
@@ -219,9 +220,9 @@ for (let i = 0; i < 80; i++) {
   PICK_M.push({
     PICK_NO: no, ORG_ID: '4001', STOC_NO: pickOf(['1000', '1002', '1007', '1010', '1011']), PICK_TYPE: ptype, DEPT_NO: dept,
     COST_CENTER: pickOf(Object.keys(COST_CENTERS)), TRANS_TYPE: ttype, REQ_DATE: ins.slice(0, 10) + ' 00:00',
-    REMARK: internal ? 'Yêu cầu lĩnh nội bộ xưởng (số hóa, thay giấy)' : '', STATUS: st, VEND_NO: ptype === '3' ? '00001' + digits(5) : '',
+    REMARK: '', STATUS: st, VEND_NO: ptype === '3' ? '00001' + digits(5) : '',
     INSERT_USER: user, INSERT_DATE: ins, LAST_DATE: addMin(ins, ri(1, 90)), COL1: '', COL2: '', COL3: '', INTERFACE_NO: iface,
-    ORDER_NO: '', INNER_ORDER: '', _SO: so.SALES_ORDER, _INTERNAL: internal,
+    ORDER_NO: '', INNER_ORDER: '', _SO: so.SALES_ORDER,
   })
   const m = PICK_M[PICK_M.length - 1]
   const nLines = ri(1, 5)
@@ -233,11 +234,11 @@ for (let i = 0; i < 80; i++) {
   if (i === 0 || i === 1) { m._SO = T_SO.SALES_ORDER; m.ORDER_NO = T_PO.PRODUCTION_ORDER }
   const base = { INSERT_USER: user, INSERT_DATE: ins, LAST_DATE: m.LAST_DATE, SAP_SYNC_DATE: internal ? '' : addMin(ins, 5) }
   if (i === 0) {
-    m.STATUS = '7'; m._INTERNAL = false; m.INTERFACE_NO = 'MM036H1'; m.PICK_TYPE = '1'
+    m.STATUS = '7'; m.INTERFACE_NO = 'MM036H1'; m.PICK_TYPE = '1'
     // ca "đã lĩnh đủ": FINISH = tổng định mức
     addPickLine(m.PICK_NO, 0, T_PO.PRODUCTION_ORDER, T_ITEMS[0], { ...base, REQ_QTY: T_ITEMS[0].REQ_QTY, FINISH_QTY: T_ITEMS[0].REQ_QTY, IS_DELETE: '', TRANS_REASON: '0000' })
   } else if (i === 1) {
-    m.STATUS = '7'; m._INTERNAL = false; m.INTERFACE_NO = 'MM036H1'; m.PICK_TYPE = '1'
+    m.STATUS = '7'; m.INTERFACE_NO = 'MM036H1'; m.PICK_TYPE = '1'
     addPickLine(m.PICK_NO, 0, T_PO.PRODUCTION_ORDER, T_ITEMS[1], { ...base, REQ_QTY: round3(T_ITEMS[1].REQ_QTY * 0.3), FINISH_QTY: round3(T_ITEMS[1].REQ_QTY * 0.3), IS_DELETE: '', TRANS_REASON: '0000' })
     addPickLine(m.PICK_NO, 1, T_PO.PRODUCTION_ORDER, T_ITEMS[2], { ...base, REQ_QTY: round3(T_ITEMS[2].REQ_QTY * 0.5), FINISH_QTY: round3(T_ITEMS[2].REQ_QTY * 0.5), IS_DELETE: '', TRANS_REASON: '0000' })
   } else {
@@ -250,11 +251,6 @@ for (let i = 0; i < 80; i++) {
     m._ALLOW0 = true
   }
 }
-// Phiếu nội bộ: chặn IS_DELETE ở dòng đầu để luôn có ít nhất 1 dòng hiệu lực
-PICK_M.filter((m) => m._INTERNAL).forEach((m) => {
-  const L = PICK_D.filter((d) => d.PICK_NO === m.PICK_NO)
-  if (L.every((d) => d.IS_DELETE === 'X')) L[0].IS_DELETE = ''
-})
 // đảm bảo mọi phiếu có ≥1 dòng hiệu lực
 PICK_M.forEach((m) => {
   const L = PICK_D.filter((d) => d.PICK_NO === m.PICK_NO)
@@ -529,13 +525,6 @@ const APPROVAL_LOG = []
   })
   SUPP_M.sort((a, b) => b.INSERT_DATE.localeCompare(a.INSERT_DATE))
 }
-// Log duyệt cho phiếu lĩnh nội bộ (SUBMIT từ 20 giờ trước để có ca quá hạn)
-PICK_M.filter((m) => m._INTERNAL && m.STATUS !== '1').forEach((m, i) => {
-  const subAt = m.STATUS === '5' && i === 0 ? ago(30) : addMin(m.INSERT_DATE, 4)
-  if (m.STATUS === '5' && i === 0) m.INSERT_DATE = ago(30.5)
-  APPROVAL_LOG.push({ DOC_NO: m.PICK_NO, DOC_TYPE: 'PICK', LEVEL: 1, ACTION: 'SUBMIT', ACTION_USER: m.INSERT_USER, ACTION_DATE: subAt, NOTE: '' })
-  if (m.STATUS === '7') APPROVAL_LOG.push({ DOC_NO: m.PICK_NO, DOC_TYPE: 'PICK', LEVEL: 1, ACTION: 'APPROVE', ACTION_USER: pickOf(APPROVERS), ACTION_DATE: addMin(m.INSERT_DATE, 40), NOTE: '' })
-})
 // Log cho phiếu xuất STATUS 5: #1 đã duyệt (chờ soạn/xuất), #2 chờ duyệt
 ISSUE_M.filter((m) => m.STATUS === '5').forEach((m, i) => {
   APPROVAL_LOG.push({ DOC_NO: m.ISSUE_NO, DOC_TYPE: 'ISSUE', LEVEL: 1, ACTION: 'SUBMIT', ACTION_USER: m.INSERT_USER, ACTION_DATE: addMin(m.INSERT_DATE, 3), NOTE: '' })
@@ -544,9 +533,25 @@ ISSUE_M.filter((m) => m.STATUS === '5').forEach((m, i) => {
 // Log cho adjust STATUS 1
 ADJUST_M.filter((m) => m.STATUS === '1').forEach((m) => APPROVAL_LOG.push({ DOC_NO: m.ADJUST_NO, DOC_TYPE: 'ADJUST', LEVEL: 1, ACTION: 'SUBMIT', ACTION_USER: m.INSERT_USER, ACTION_DATE: addMin(m.INSERT_DATE, 2), NOTE: '' }))
 
+/** Cuộn giả lập (WMS_STOC_LABEL — đề xuất): cứ 2 dòng tồn thì 1 dòng đã chia cuộn, ~60% tồn nằm trong 3 cuộn, phần còn lại là "nhãn cũ". Không dùng rnd() để không đổi dữ liệu khác. */
+function buildRolls() {
+  const out = []
+  STOC_LOCATION.forEach((r, i) => {
+    if (i % 2 || r.STOC_QTY < 30) return
+    const total = Math.floor(r.STOC_QTY * 0.6)
+    const a = Math.floor(total * 0.4), b = Math.floor(total * 0.35), c = total - a - b
+    ;[a, b, c].forEach((q, k) => out.push({
+      LABLE_ID: `R${String(i).padStart(3, '0')}${k + 1}`, ORG_ID: r.ORG_ID, STOC_NO: r.STOC_NO, ITEM_NO: r.ITEM_NO, BATCH_NO: r.BATCH_NO, SHELF_NO: r.SHELF_NO,
+      ORIG_QTY: q, REMAIN_QTY: q, STATUS: 'AVAILABLE', WORK_ZONE: '',
+    }))
+  })
+  return out
+}
+
 export function buildInitialDB() {
   const clone = (x) => JSON.parse(JSON.stringify(x))
   return {
+    ROLLS: buildRolls(),
     PICK_M: clone(PICK_M), PICK_D: clone(PICK_D), ISSUE_M: clone(ISSUE_M), ISSUE_D: clone(ISSUE_D), ISSUE_SALEORDER: clone(ISSUE_SALEORDER),
     WMS_TO_SAP_LIST: clone(WMS_TO_SAP_LIST), PO45: clone(PO45), ADJUST_M: clone(ADJUST_M), ADJUST_D: clone(ADJUST_D),
     LOG_M: clone(LOG_M), LOG_D: clone(LOG_D), SUPP_M: clone(SUPP_M), SUPP_D: clone(SUPP_D), APPROVAL_LOG: clone(APPROVAL_LOG),

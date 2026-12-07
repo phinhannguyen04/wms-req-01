@@ -9,15 +9,14 @@ export const SOURCES = {
     ],
   },
   pick: {
-    title: 'Màn 1 — Lĩnh liệu nội bộ xưởng',
+    title: 'Màn 1 — Lĩnh liệu nội bộ xưởng (nhu cầu từ SAP)',
     tables: [
-      { name: 'WMS_PICK_M', form: 'F_WMS_Production_Picking / WMS_Pick_Auto', fields: ['PICK_NO', 'ORG_ID', 'STOC_NO', 'PICK_TYPE', 'DEPT_NO', 'COST_CENTER', 'TRANS_TYPE', 'REQ_DATE', 'REMARK', 'STATUS', 'VEND_NO', 'INSERT_USER', 'INSERT_DATE', 'LAST_DATE', 'COL1', 'COL2', 'COL3', 'INTERFACE_NO', 'ORDER_NO', 'INNER_ORDER'], note: 'Thật: SAP đẩy xuống (INTERFACE_NO MM036*). Phiếu tạo trên màn này (INTERFACE_NO rỗng, STATUS 1/5) là ĐỀ XUẤT MỚI — MES hiện không có form tạo. Dữ liệu thật: STATUS toàn bộ = 7.' },
+      { name: 'WMS_PICK_M', form: 'F_WMS_Production_Picking / WMS_Pick_Auto', fields: ['PICK_NO', 'ORG_ID', 'STOC_NO', 'PICK_TYPE', 'DEPT_NO', 'COST_CENTER', 'TRANS_TYPE', 'REQ_DATE', 'REMARK', 'STATUS', 'VEND_NO', 'INSERT_USER', 'INSERT_DATE', 'LAST_DATE', 'COL1', 'COL2', 'COL3', 'INTERFACE_NO', 'ORDER_NO', 'INNER_ORDER'], note: 'SAP lập nhu cầu lãnh theo SO / lệnh sản xuất, duyệt trên SAP, rồi đồng bộ xuống (ZMM033, INTERFACE_NO MM036*, luôn STATUS 7). WMS không có insert vào bảng này: chỉ đọc, tra theo SO (WMS_PICK_D.COL3) và cộng dồn FINISH_QTY khi phát liệu.' },
       { name: 'WMS_PICK_D', form: 'F_WMS_Production_Picking', fields: ['PICK_NO', 'PICK_SEQ', 'RESERVED_NO', 'RESERVED_SEQ', 'ITEM_NO', 'REQ_QTY', 'ALLOW_QTY', 'FINISH_QTY', 'NOTE', 'COL3 (SO)', 'COL4 (size)', 'COL5 (ART)', 'TRANS_REASON', 'PRODUCTION_ORDER', 'IS_DELETE', 'SAP_SYNC_DATE', 'FALLBACK_QTY'], note: 'Dòng IS_DELETE = X bị loại khỏi mọi phép tính.' },
       { name: 'MES010M / MES010A4', form: 'Tra BOM theo SO', fields: ['PRODUCTION_ORDER', 'UDF01 (lệnh chính 0090…)', 'SALES_ORDER', 'UDF05 (= ITEM_NO)'], note: 'Dùng đúng tên bảng theo mô tả; cột REQ_QTY của BOM mock lấy tương đương WMS_PICK_D.REQ_QTY (chưa xác nhận cột nguồn).' },
       { name: 'WMS_STOC_LOCATION', form: 'RPT_PICK_STOCQTY', fields: ['ORG_ID', 'STOC_NO', 'ITEM_NO', 'BATCH_NO', 'SHELF_NO', 'STOC_QTY', 'ITEM_LRPZ', 'STOC_QTY_L', 'STOC_QTY_R'] },
       { name: 'MMS_MATERIAL_DEFAULT_STORAGE', form: 'Ngưỡng phát (B9)', fields: ['ORG_ID', 'WAREHOUSE_CODE', 'LOCATION_CODE', 'ITEM_NO', 'UDF01', 'UDF02', 'OVER_RATE', 'ITEM_TYPE'], note: 'over_qty = UDF01=="Y" ? OVER_RATE * UDF02 : 0. Copy nguyên công thức từ code WMS.' },
       { name: 'WMS_ISSUE_M / WMS_ISSUE_D', form: 'F_WMS_Production_Picking (Lãnh liệu xuất kho)', fields: ['ISSUE_NO', 'SOURCE_NO (= PICK_NO)', 'ISSUE_TYPE = A', 'STATUS', 'ITEM_NO', 'BATCH_NO', 'LOCATION_CODE', 'OV_QTY'] },
-      { name: 'WMS_APPROVAL_LOG', form: '(chưa có)', fields: ['+DOC_NO', '+DOC_TYPE', '+LEVEL', '+ACTION', '+ACTION_USER', '+ACTION_DATE', '+NOTE'], proposal: true, note: 'Luồng STATUS 1 → 5 (gửi duyệt) → 7 là ĐỀ XUẤT MỚI.' },
     ],
   },
   transfer: {
@@ -74,6 +73,15 @@ export const SOURCES = {
       { name: 'WMS_PICK_D', form: 'F_WMS_Production_Picking', fields: ['ITEM_NO', 'REQ_QTY', 'TRANS_REASON', 'COL5 (ART)', 'INSERT_DATE', 'IS_DELETE'], note: 'Các dòng TRANS_REASON ≠ 0000 và IS_DELETE ≠ X.' },
       { name: 'WMS_PICK_M', form: '—', fields: ['DEPT_NO'] },
       { name: 'WMS_SUPPLEMENT_M/D', form: '(chưa có)', fields: ['+DEPT_NO', '+TRANS_REASON', '+ITEM_NO', '+QTY', '+COL5'], proposal: true },
+    ],
+  },
+  rollsim: {
+    title: 'Mô phỏng phát liệu theo lô / theo cuộn',
+    tables: [
+      { name: 'WMS_STOC_LOCATION', form: 'Tồn theo lô + vị trí (sổ gốc)', fields: ['ORG_ID', 'STOC_NO', 'ITEM_NO', 'BATCH_NO', 'SHELF_NO', 'STOC_QTY', '+LOCK_QTY'], note: 'Cột LOCK_QTY là ĐỀ XUẤT MỚI: khoá phần nhãn cũ. Trong mô phỏng luôn bằng 0.' },
+      { name: 'WMS_STOC_LABEL', form: '(chưa có — ĐỀ XUẤT MỚI)', fields: ['+LABLE_ID', '+BATCH_NO', '+LOCATION_CODE', '+REMAIN_QTY', '+RCPT_DATE', '+SOURCE_TYPE', '+STATUS', '+WORK_ZONE'], proposal: true, note: 'Tồn theo cuộn. Phần nhãn cũ còn lại không lưu: = STOC_QTY − Σ REMAIN_QTY của cuộn AVAILABLE/LOCKED/BLOCKED.' },
+      { name: 'WMS_ISSUE_D', form: 'Dòng phiếu xuất', fields: ['ISSUE_NO', 'ISSUE_SEQ', 'BATCH_NO', 'LOCATION_CODE', 'OV_QTY', '+LABLE_ID'], note: 'LABLE_ID trống = phát theo lô (nhãn cũ).' },
+      { name: 'T_WMS_TRANSCONFIG', form: 'Cặp mã biến động', fields: ['CODE_NO', 'TCODE_NO', 'IS_OPEN'], note: 'Phiếu lĩnh phải có TRANS_TYPE nằm trong CODE_NO với IS_OPEN = Y (301, 309 đang tắt).' },
     ],
   },
 }

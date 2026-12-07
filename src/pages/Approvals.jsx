@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DOC_LABEL, getPending } from '@/lib/domain'
 import { cn } from '@/lib/utils'
 
-const TABS = [['ALL', 'Tất cả'], ['PICK', 'Lĩnh liệu'], ['ISSUE', 'Phiếu xuất'], ['ADJUST', 'Điều chỉnh tồn'], ['SUPPLEMENT', 'Bổ sung'], ['LOGISTICS', 'VPP (OA)']]
+const TABS = [['ALL', 'Tất cả'], ['ISSUE', 'Phiếu xuất'], ['ADJUST', 'Điều chỉnh tồn'], ['SUPPLEMENT', 'Bổ sung'], ['LOGISTICS', 'VPP (OA)']]
 const key = (r) => `${r.DOC_TYPE}|${r.DOC_NO}`
 
 export default function Approvals() {
@@ -58,7 +58,7 @@ export default function Approvals() {
   ]
   return (
     <div>
-      <PageHeader title="Hàng chờ duyệt" screen="approvals" subtitle="Gộp 5 loại chứng từ. Phiếu không có OA ghi vào WMS_APPROVAL_LOG (đề xuất); phiếu VPP dùng OA_* thật." badge={<ProposalBadge>WMS_APPROVAL_LOG</ProposalBadge>} />
+      <PageHeader title="Hàng chờ duyệt" screen="approvals" subtitle="Gộp 4 loại chứng từ (phiếu lãnh do SAP duyệt nên không nằm ở đây). Phiếu không có OA ghi vào WMS_APPROVAL_LOG (đề xuất); phiếu VPP dùng OA_* thật." badge={<ProposalBadge>WMS_APPROVAL_LOG</ProposalBadge>} />
       <Tabs value={tab} onValueChange={(v) => { setTab(v); setSel(new Set()) }}>
         <TabsList>{TABS.map(([v, l]) => <TabsTrigger key={v} value={v}>{l} <span className="rounded-full bg-black/10 px-1.5 text-[11px]">{cnt(v)}</span></TabsTrigger>)}</TabsList>
       </Tabs>

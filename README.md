@@ -14,7 +14,7 @@ npm run build
 | File | Vai trò |
 |---|---|
 | `src/mockData.js` | Toàn bộ dữ liệu giả (RNG có seed) + quy tắc B9 `checkB9` / `overQtyOf` |
-| `src/context/FakeDB.jsx` | Context "FakeDB": state + mọi thao tác (tạo, gửi duyệt, duyệt, từ chối, xuất kho, ký, OA…) |
+| `src/context/FakeDB.jsx` | Context "FakeDB": state + mọi thao tác (phát liệu, gửi duyệt/duyệt/từ chối phiếu xuất, xuất kho, ký, OA…) |
 | `src/lib/domain.js` | Hàm nghiệp vụ thuần: BOM, ngưỡng bổ sung, hàng chờ duyệt, còn lại của PO 45, dữ liệu hao hụt |
 | `src/sources.js` | Nội dung popup "Nguồn dữ liệu" của từng màn |
 | `src/components/` | DataTable, StatusBadge, ApprovalTimeline, SlideOver, Toast, PrintQR, SourceDialog, `ui/` (shadcn) |
@@ -27,8 +27,8 @@ Nút **Đặt lại dữ liệu** (sidebar) khôi phục mock ban đầu; reload
 | Ca | Ở đâu |
 |---|---|
 | 5 phiếu VPP STATUS 2 quá 24h | `/vpp` → tick "Chỉ quá hạn" |
-| 3 dòng vượt ngưỡng B9 (1 "đã lĩnh đủ", 2 "exceeds") | `/pick/new` → SO `1000131338` |
-| 2 dòng thiếu tồn (cảnh báo vàng) | `/pick/new` → SO có nhãn "2 dòng thiếu tồn" |
+| 3 dòng vượt ngưỡng B9 (1 "đã lĩnh đủ", 2 "exceeds") | `/pick` → lọc SO `1000131338` (SO của ca B9) |
+| 2 dòng thiếu tồn (cảnh báo vàng) | `/pick` → cột **Tồn kho** ở chi tiết phiếu (đỏ khi tồn < còn cần phát) |
 | 2 issue STATUS 5 (1 chờ duyệt, 1 đã duyệt chờ soạn/xuất) | `/issue` |
 | 1 PICK_D có ALLOW_QTY = 0 (vẫn phát được) | `/pick` → phiếu có ghi chú xanh |
 | 3 issue STATUS 7 chưa có VOUCHER_NO | `/issue` → tick "STATUS 7 chưa có VOUCHER_NO" |
@@ -36,13 +36,16 @@ Nút **Đặt lại dữ liệu** (sidebar) khôi phục mock ban đầu; reload
 | Lỗi "Do not exceed the maximum number of orders!" | `/transfer` → nhập SL > còn lại → Tạo phiếu giao |
 | Lỗi "Số lượng xuất vượt tồn kệ" | `/transfer` → dòng có ô **Tồn kệ** màu đỏ → nhập SL > tồn → Tạo phiếu giao |
 
-## Quy trình lĩnh liệu nội bộ (đã cập nhật)
+## Quy trình lĩnh liệu nội bộ (cập nhật: nhu cầu từ SAP)
 
-1. **Xưởng lập** (`APH_941`): `/pick/new` → chọn SO → chọn dòng BOM → Gửi duyệt (STATUS 5). Ở bước 3, các ô suy ra được bị **khóa**: `STOC_NO` (theo kho tồn của dòng đã chọn), `DEPT_NO` + `COST_CENTER` (gắn với tài khoản xưởng — giả định), `TRANS_TYPE` = 261. Chỉ còn `REQ_DATE`, `TRANS_REASON`, `REMARK` để nhập.
-2. **Quản lý duyệt** (`QL_NGUYEN.A`): Hàng chờ duyệt → Duyệt (STATUS 7). Người duyệt không được trùng người lập.
-3. **Thủ kho phát** (`KHO_TRAN.D`): mở phiếu → **Phát đủ phần còn lại** (một chạm). Số lượng đã điền sẵn = `REQ − FINISH`, chỉ sửa khi phát thiếu. B9 vẫn kiểm tra lúc phát. Người phát không được trùng người lập hoặc người duyệt.
+Giấy phiếu lãnh được ký **trước khi** sang WMS, nên WMS **không có bước tạo hay duyệt phiếu lãnh**:
 
-Đổi vai trò ở sidebar ("Đăng nhập với vai trò (demo)"). Tick "Bắt buộc tách người lập / duyệt / phát" để bật/tắt quy tắc tách người. Quy tắc này **chỉ áp cho phiếu nội bộ** và là giả định: chưa có dữ liệu thật về vai trò; ba tài khoản demo không có trong DB. Phiếu SAP đẩy xuống không qua duyệt trong MES nên không bị ràng buộc.
+1. **SAP** lập nhu cầu lãnh theo SO / lệnh sản xuất và duyệt (hiện bằng chữ ký giấy; số hóa bước này là việc phía SAP).
+2. **Đồng bộ** xuống `WMS_PICK_M/D` bằng ZMM033, luôn `STATUS 7`, có `RESERVED_NO`. WMS chỉ đọc và cộng dồn `FINISH_QTY`.
+3. **Kho tổng hợp** trên `/pick`: lọc theo SO (`WMS_PICK_D.COL3`), loại phiếu, bộ phận, "chỉ phiếu còn cần phát"; chi tiết phiếu có cột **Tồn kho** theo từng dòng.
+4. **Thủ kho phát** (`KHO_TRAN.D`): mở phiếu → chọn cách phát (theo lô / theo cuộn) → **Phát đủ phần còn lại**. Số lượng điền sẵn = `REQ − FINISH`; B9 kiểm tra lúc phát.
+
+Hàng chờ duyệt (`/approvals`) chỉ còn 4 loại (phiếu xuất, điều chỉnh tồn, bổ sung, VPP). Tick "Bắt buộc tách người lập / duyệt / phát" không còn áp cho phiếu lãnh.
 
 ## Quy mô mock thực tế
 
@@ -70,7 +73,7 @@ Cột form là **suy luận của tôi** từ tên form, cần đối chiếu v�
 | Màn hình | Bảng Oracle | Form WMS hiện có |
 |---|---|---|
 | Dashboard | PICK_M, ISSUE_M, ADJUST_STOC_M, T_WMS_LOGISTICS_PICK_M, (đề xuất) SUPPLEMENT_M, APPROVAL_LOG | — (tổng hợp) |
-| Màn 1 · Lĩnh liệu nội bộ (`/pick`, `/pick/new`) | WMS_PICK_M/D, MES010M, MES010A4, WMS_STOC_LOCATION, MMS_MATERIAL_DEFAULT_STORAGE, WMS_ISSUE_M/D, (đề xuất) WMS_APPROVAL_LOG | **F_WMS_Production_Picking**, **WMS_Pick_Auto**, **RPT_PICK_STOCQTY** |
+| Màn 1 · Lĩnh liệu nội bộ (`/pick`, chỉ đọc + phát) | WMS_PICK_M/D, MES010M, MES010A4, WMS_STOC_LOCATION, MMS_MATERIAL_DEFAULT_STORAGE, WMS_ISSUE_M/D, (đề xuất) WMS_APPROVAL_LOG | **F_WMS_Production_Picking**, **WMS_Pick_Auto**, **RPT_PICK_STOCQTY** |
 | Màn 2 · Lĩnh liệu ngoài xưởng (`/transfer`) | BDM_PURCHASE_ORDER_M/ITEM/_D (xưởng giao = `_M.ORG_ID`, xưởng nhận = `_ITEM.ORG_ID`, `PLAN_DATE`), WMS_ISSUE_SALEORDER, WMS_ISSUE_M/D, WMS_TO_SAP_LIST, (đề xuất) RECV_USER/RECV_DATE | **F_WMS_StockMaterial_Transfer**, **F_WMS_Bottom_IssueByPickNo**, **F_WMS_Material_Receipt** |
 | Màn 3 · Bất thường & bổ sung (`/supplement`) | (đề xuất) WMS_SUPPLEMENT_M/D; WMS_PICK_D.TRANS_REASON; WMS_ADJUST_STOC_M/D | **F_WMS_Stoc_Adjust** (phần ADBH) |
 | Màn 4 · Phiếu xuất hàng (`/issue`) | WMS_ISSUE_M/D, WMS_STOC_LOCATION, WMS_TO_SAP_LIST, (đề xuất) WMS_APPROVAL_LOG | **F_WMS_Miscellaneous_Issue**, **F_WMS_Production_Picking**, **RPT_PICK_STOCQTY** |
@@ -89,3 +92,16 @@ Cột form là **suy luận của tôi** từ tên form, cần đối chiếu v�
 
 - Prompt gốc nói "không thêm thư viện khác"; yêu cầu của bạn dùng shadcn nên có thêm `@radix-ui/*`, `class-variance-authority`, `clsx`, `tailwind-merge`, `tailwindcss-animate`, `lucide-react` và `qrcode.react` (QR thật cho giấy giao hàng). Tailwind dùng v3.
 - Router dùng `HashRouter` để mở được từ bất kỳ static host nào.
+
+
+## Mô phỏng phát liệu theo lô / theo cuộn (đề xuất)
+
+Màn `/#/rollsim` ("Mô phỏng phát theo cuộn") chạy cùng một yêu cầu lĩnh qua hai cơ chế: FIFO theo lô (hiện tại) và nhãn cũ trước rồi cuộn theo `LABLE_ID` (sau khi quản lý theo cuộn).
+Dữ liệu cuộn giả lập nằm trong `src/lib/rollSim.js`, không ghi vào kho của các màn khác. Cùng kịch bản và quy tắc với Oracle: `mock-roll-cases.sql` (bảng + case 1-7) và `mock-issue-sim.sql` (package `PKG_ISSUE_SIM`).
+Kết luận chính: phát theo lô trên lô đã có cuộn làm Σ cuộn vượt tồn lô (phần nhãn cũ âm), nên chế độ phát phải chọn theo từng lô/kệ đã có cuộn hay chưa.
+
+### Hai cách phát liệu trong luồng thật của demo (đề xuất)
+Nút **Cách phát liệu** (Theo lô / Theo cuộn) xuất hiện ở 3 chỗ, dùng chung một giá trị: phát liệu theo phiếu lĩnh nội bộ (`/#/pick`), ký xuất phiếu giao liên xưởng GS (`/#/transfer`) và bước "Đã soạn → Xuất" của phiếu xuất (`/#/issue`).
+- **Theo lô (hiện tại):** chỉ trừ `WMS_STOC_LOCATION`, `LABLE_ID` trống. Nếu lô đã có cuộn, cột "Sổ cuộn" ở phiếu xuất báo **LỆCH** (nhãn cũ còn lại âm).
+- **Theo cuộn:** trong lô/kệ của dòng phiếu, lấy phần nhãn cũ trước rồi cuộn theo `LABLE_ID`; dòng `WMS_ISSUE_D` tách theo cuộn, cuộn lấy dở đánh dấu ✂ cần cắt.
+- Dữ liệu cuộn (`db.ROLLS`) là giả lập: cứ 2 dòng tồn thì 1 dòng chia 3 cuộn (~60% tồn). Trang `/#/rollsim` vẫn dùng để so sánh hai cơ chế trên cùng một yêu cầu.

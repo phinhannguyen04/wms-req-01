@@ -70,7 +70,6 @@ export function getPending(db) {
     const s = db.APPROVAL_LOG.filter((l) => l.DOC_NO === no && l.ACTION === 'SUBMIT').sort((a, b) => b.ACTION_DATE.localeCompare(a.ACTION_DATE))[0]
     return s ? s.ACTION_DATE : fallback
   }
-  db.PICK_M.filter((m) => m.STATUS === '5').forEach((m) => out.push({ DOC_TYPE: 'PICK', DOC_NO: m.PICK_NO, date: submitDate(m.PICK_NO, m.INSERT_DATE), user: m.INSERT_USER, info: `${m.DEPT_NO} · ${pickLines(db, m.PICK_NO).length} dòng`, levels: 1, done: 0 }))
   db.ISSUE_M.filter((m) => m.STATUS === '5' && !issueApproved(db, m.ISSUE_NO)).forEach((m) => out.push({ DOC_TYPE: 'ISSUE', DOC_NO: m.ISSUE_NO, date: submitDate(m.ISSUE_NO, m.INSERT_DATE), user: m.INSERT_USER, info: `Loại ${m.ISSUE_TYPE} · kho ${m.STOC_NO}`, levels: 1, done: 0 }))
   db.ADJUST_M.filter((m) => m.STATUS === '1').forEach((m) => out.push({ DOC_TYPE: 'ADJUST', DOC_NO: m.ADJUST_NO, date: submitDate(m.ADJUST_NO, m.INSERT_DATE), user: m.INSERT_USER, info: `TYPE ${m.TYPE} · kho ${m.STOC_NO}`, levels: 1, done: 0 }))
   db.SUPP_M.filter((m) => m.STATUS === '5').forEach((m) => {
@@ -96,6 +95,17 @@ export function shelfStockOf(db, po) {
   const row = db.STOC_LOCATION.find((s) => s.ORG_ID === po.ORG_ID && s.ITEM_NO === po.ITEM_NO && s.BATCH_NO === batchOfPo(po)) || null
   return { row, qty: row ? row.STOC_QTY : 0 }
 }
+
+const ROLL_COUNTED = ['AVAILABLE', 'LOCKED', 'BLOCKED']
+const sameRow = (x, r) => x.ORG_ID === r.ORG_ID && x.STOC_NO === r.STOC_NO && x.ITEM_NO === r.ITEM_NO && x.BATCH_NO === r.BATCH_NO && x.SHELF_NO === r.SHELF_NO
+export const rollsOfRow = (db, r) => (r ? db.ROLLS.filter((x) => sameRow(x, r)) : [])
+/** Thống kê cuộn của một dòng tồn lô + vị trí: số cuộn, Σ cuộn, phần nhãn cũ còn lại (âm = sổ lệch). */
+export function rollStat(db, r) {
+  const rs = rollsOfRow(db, r)
+  const sum = round3(rs.filter((x) => ROLL_COUNTED.includes(x.STATUS)).reduce((a, x) => a + x.REMAIN_QTY, 0))
+  return { n: rs.filter((x) => x.STATUS === 'AVAILABLE').length, sum, old: r ? round3(r.STOC_QTY - sum) : 0 }
+}
+export const ISSUE_MODES = { LOT: 'Theo lô (hiện tại)', ROLL: 'Theo cuộn (sau chuyển đổi)' }
 
 /** Dữ liệu hao hụt chuẩn hóa: phiếu bổ sung đề xuất + dòng PICK_D có TRANS_REASON khác '0000'. */
 export function wasteRecords(db) {

@@ -1,4 +1,55 @@
 -- =====================================================================
+-- mock-db-all.sql  -  TOÀN BỘ LỆNH DỰNG CSDL ORACLE MOCK THÀNH MỘT FILE
+-- Gộp theo đúng thứ tự phụ thuộc:
+--   0. (ngoài SQL) container Docker Oracle 23ai Free
+--   1. SYS  : tạo schema MES00 (rỗng) và MES_TEST (mock) + quyền
+--   2. MES_TEST: mock-test-data.sql   (16 bảng giao dịch + danh mục + PO + WMS_TRANS)
+--   3. MES_TEST: mock-roll-cases.sql  (bảng quản lý theo cuộn + case 1-7, T_WMS_TRANSCONFIG)
+--   4. MES_TEST: mock-issue-sim.sql   (PKG_ISSUE_SIM, kịch bản mô phỏng mã 4040100777)
+--   5. MES_TEST: mock-roll-testseed.sql (dữ liệu kiểm thử WinForms, mã 99900000xx)
+-- Các file con vẫn dùng riêng được; file này chỉ là bản nối + bước tạo user.
+--
+-- 0) TẠO CONTAINER (chạy ở shell, một lần):
+--   docker run -d --name oracle-lite -p 1521:1521 \
+--     -e ORACLE_PWD=<mat_khau_sys> -v oracle-lite-data:/opt/oracle/oradata \
+--     container-registry.oracle.com/database/free:latest-lite
+--   (đợi log "DATABASE IS READY TO USE!")
+--
+-- CÁCH CHẠY FILE NÀY (ở thư mục chứa các file; @ cần đường dẫn tương đối):
+--   docker cp mock-db-all.sql oracle-lite:/tmp/mock-db-all.sql
+--   docker exec -i -e NLS_LANG=.AL32UTF8 oracle-lite \
+--       sqlplus -s / as sysdba @/tmp/mock-db-all.sql
+-- !! CHẠY LẠI = XOÁ SẠCH và dựng lại MES_TEST (và MES00). Không dùng khi MES_TEST có dữ liệu cần giữ.
+-- Mật khẩu 2 user bên dưới là mật khẩu mock, đổi tuỳ ý (và đổi cả dòng CONNECT).
+-- =====================================================================
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET DEFINE OFF
+SET SERVEROUTPUT ON SIZE UNLIMITED FEEDBACK OFF LINESIZE 200
+ALTER SESSION SET CONTAINER = FREEPDB1;
+
+-- ---------- 1. SCHEMA + QUYỀN ----------
+DROP USER IF EXISTS MES_TEST CASCADE;
+DROP USER IF EXISTS MES00 CASCADE;
+
+-- MES00: schema "thật", để rỗng (không bao giờ nạp mock vào đây)
+CREATE USER MES00 IDENTIFIED BY "Mes00_pwd_1" DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP QUOTA UNLIMITED ON USERS;
+GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW, CREATE SEQUENCE, CREATE PROCEDURE, CREATE TRIGGER TO MES00;
+
+-- MES_TEST: schema chứa toàn bộ dữ liệu mock
+CREATE USER MES_TEST IDENTIFIED BY "Mes_test_pwd_1" DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP QUOTA UNLIMITED ON USERS;
+GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW, CREATE SEQUENCE, CREATE PROCEDURE, CREATE TRIGGER TO MES_TEST;
+
+-- Từ đây chạy dưới chính user MES_TEST (mock-test-data.sql yêu cầu CURRENT_SCHEMA = USER)
+CONNECT MES_TEST/"Mes_test_pwd_1"@//localhost:1521/FREEPDB1
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+SET DEFINE OFF
+SET SERVEROUTPUT ON SIZE UNLIMITED FEEDBACK OFF LINESIZE 200
+
+
+-- #####################################################################
+-- NGUỒN: mock-test-data.sql
+-- #####################################################################
+-- =====================================================================
 -- mock-test-data.sql  -  GOP 3 SCRIPT MOCK + PHAN B2 THANH MOT FILE
 --   PHAN A (tu mock-test-01.sql, trung 100% mock-test-03-base001m.sql):
 --           16 bang giao dich WMS/MES + du lieu ngau nhien (seed 7)
@@ -2745,3 +2796,1018 @@ SELECT ORG_ID, COUNT(*) SO_PHIEU, ROUND(100 * RATIO_TO_REPORT(COUNT(*)) OVER (),
 SELECT SUBSTR(SRC_NO, 1, 4) NGUON, TRANS_TYPE, INOUT_PZ, OPERATE_TYPE, COUNT(*) SO_PHIEU,
        COUNT(SAP_VOUCHER) CO_SAP_VOUCHER, COUNT(DEPT_NO) CO_DEPT, COUNT(COST_CENTER) CO_COST_CENTER
   FROM WMS_TRANS_M GROUP BY SUBSTR(SRC_NO, 1, 4), TRANS_TYPE, INOUT_PZ, OPERATE_TYPE ORDER BY 1, 2, 3, 4;
+
+
+-- #####################################################################
+-- NGUỒN: mock-roll-cases.sql
+-- #####################################################################
+-- =====================================================================
+-- Quản lý theo cuộn (WMS 2027): tạo bảng + nạp case 1-7 vào MES_TEST (MOCK)
+-- Chạy SAU mock-test-data.sql. Chạy lại được: chỉ xoá dữ liệu demo của chính nó
+-- (mã liệu 4040100514, chứng từ *-DEMO-*, phiếu nhận SL100017100722).
+-- Theo tài liệu thiết kế bản 07/12. Bảng/giá trị ghi [GIẢ ĐỊNH] KHÔNG lấy từ định nghĩa thật.
+-- Các bảng thiết kế mới + T_WMS_TRANSCONFIG bị DROP và tạo lại mỗi lần chạy.
+-- ORG_ID=4001, STOC_NO=4001 theo tài liệu; mã lô/kệ/phiếu là minh hoạ.
+-- =====================================================================
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CURRENT_SCHEMA = MES_TEST;
+SET SERVEROUTPUT ON SIZE UNLIMITED FEEDBACK OFF LINESIZE 200
+
+-- ---------- 1. Bảng hiện có nhưng thiếu trong mock ----------
+-- T_WMS_TRANSCONFIG: cấu trúc THẬT theo tài liệu thiết kế 07/12 (3 cột).
+DROP TABLE IF EXISTS T_WMS_TRANSCONFIG PURGE;
+CREATE TABLE T_WMS_TRANSCONFIG (
+  CODE_NO VARCHAR2(10) NOT NULL PRIMARY KEY, TCODE_NO VARCHAR2(10), IS_OPEN VARCHAR2(2));
+-- Các bảng dưới: cột [GIẢ ĐỊNH], chỉ đủ để chạy case; phải đối chiếu DB thật.
+CREATE TABLE IF NOT EXISTS WMS_RCPT_M (
+  CHK_NO VARCHAR2(20) PRIMARY KEY, ORG_ID VARCHAR2(20) NOT NULL, STOC_NO VARCHAR2(30), RCPT_DATE DATE);
+CREATE TABLE IF NOT EXISTS WMS_RCPT_D (
+  CHK_NO VARCHAR2(20), CHK_SEQ NUMBER(6,1), ITEM_NO VARCHAR2(30), BATCH_NO VARCHAR2(20),
+  PR_UNIT VARCHAR2(8), RCPT_QTY NUMBER(20,6), PRIMARY KEY (CHK_NO, CHK_SEQ));
+CREATE TABLE IF NOT EXISTS WMS_RCPT_LABLE (
+  LABLE_ID VARCHAR2(20) PRIMARY KEY, CHK_NO VARCHAR2(20), CHK_SEQ NUMBER(6,1),
+  LABLE_SEQ NUMBER, LABLE_TOTAL NUMBER, LABLE_QTY NUMBER(20,6));
+CREATE TABLE IF NOT EXISTS WMS_STOC_M (
+  ORG_ID VARCHAR2(20), STOC_NO VARCHAR2(30), ITEM_NO VARCHAR2(30),
+  IN_QTY NUMBER(20,6), OUT_QTY NUMBER(20,6), STOC_QTY NUMBER(20,6),
+  PRIMARY KEY (ORG_ID, STOC_NO, ITEM_NO));
+CREATE TABLE IF NOT EXISTS WMS_STOC_BATCH (
+  ORG_ID VARCHAR2(20), STOC_NO VARCHAR2(30), ITEM_NO VARCHAR2(30), BATCH_NO VARCHAR2(20),
+  IN_QTY NUMBER(20,6), OUT_QTY NUMBER(20,6), STOC_QTY NUMBER(20,6),
+  PRIMARY KEY (ORG_ID, STOC_NO, ITEM_NO, BATCH_NO));
+
+-- ---------- 2. Bảng mới theo tài liệu thiết kế 07/12 ----------
+-- Chỉ chứa dữ liệu demo nên tạo lại mỗi lần chạy, để luôn khớp bản thiết kế mới nhất.
+DROP TABLE IF EXISTS WMS_STOC_LABEL PURGE;
+DROP TABLE IF EXISTS WMS_RELABEL_LOG PURGE;
+DROP TABLE IF EXISTS WMS_LABEL_CUTOFF PURGE;
+DROP TABLE IF EXISTS WMS_PICK_TASK_M PURGE;
+DROP TABLE IF EXISTS WMS_PICK_TASK_D PURGE;
+DROP TABLE IF EXISTS WMS_CUT_TASK PURGE;
+DROP TABLE IF EXISTS WMS_PUTAWAY_TASK PURGE;
+DROP TABLE IF EXISTS WMS_HANDOVER_SIGN PURGE;
+
+CREATE TABLE WMS_STOC_LABEL (
+  LABLE_ID VARCHAR2(20) PRIMARY KEY, ORG_ID VARCHAR2(20) NOT NULL, STOC_NO VARCHAR2(30) NOT NULL,
+  ITEM_NO VARCHAR2(30) NOT NULL, BATCH_NO VARCHAR2(20) NOT NULL, LOCATION_CODE VARCHAR2(20) NOT NULL,
+  WORK_ZONE VARCHAR2(10) CHECK (WORK_ZONE IN ('CUT','DONE')),
+  PR_UNIT VARCHAR2(8) NOT NULL, INITIAL_QTY NUMBER(20,6) NOT NULL,
+  REMAIN_QTY NUMBER(20,6) NOT NULL CHECK (REMAIN_QTY >= 0), RCPT_DATE DATE NOT NULL,
+  SOURCE_TYPE VARCHAR2(8) NOT NULL CHECK (SOURCE_TYPE IN ('SCM','RELABEL','CUT','RETURN')),
+  PARENT_LABLE_ID VARCHAR2(20), CHK_NO VARCHAR2(20), CHK_SEQ NUMBER(6,1),
+  STATUS VARCHAR2(10) NOT NULL CHECK (STATUS IN ('AVAILABLE','LOCKED','ISSUED','BLOCKED','EMPTY')),
+  LOCK_REF VARCHAR2(20), LAST_SRC_NO VARCHAR2(20),
+  INSERT_USER VARCHAR2(20), INSERT_DATE DATE, LAST_USER VARCHAR2(20), LAST_DATE DATE);
+CREATE INDEX IX_STOC_LABEL_FIFO ON WMS_STOC_LABEL (ORG_ID, STOC_NO, ITEM_NO, STATUS, RCPT_DATE);
+CREATE INDEX IX_STOC_LABEL_LOC ON WMS_STOC_LABEL (ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE);
+
+CREATE TABLE WMS_RELABEL_LOG (
+  RELABEL_ID VARCHAR2(20) PRIMARY KEY, ORG_ID VARCHAR2(20) NOT NULL, STOC_NO VARCHAR2(30) NOT NULL,
+  OLD_LABLE_ID VARCHAR2(20) NOT NULL, NEW_LABLE_ID VARCHAR2(20) NOT NULL, ITEM_NO VARCHAR2(30) NOT NULL,
+  BATCH_NO VARCHAR2(20) NOT NULL, LOCATION_CODE VARCHAR2(20) NOT NULL, QTY NUMBER(20,6) NOT NULL,
+  OLD_REMAIN_BEFORE NUMBER(20,6) NOT NULL, OLD_REMAIN_AFTER NUMBER(20,6) NOT NULL,
+  STATUS VARCHAR2(2) NOT NULL CHECK (STATUS IN ('OK','CX')), DEVICE_ID VARCHAR2(30),
+  INSERT_USER VARCHAR2(20) NOT NULL, INSERT_DATE DATE NOT NULL,
+  CHECK (QTY > 0 AND QTY <= OLD_REMAIN_BEFORE));
+
+CREATE TABLE WMS_LABEL_CUTOFF (
+  ORG_ID VARCHAR2(20), STOC_NO VARCHAR2(30), ITEM_GROUP VARCHAR2(20), CUTOFF_DATE DATE NOT NULL,
+  RELABEL_DONE VARCHAR2(1) NOT NULL CHECK (RELABEL_DONE IN ('Y','N')),
+  INSERT_USER VARCHAR2(20), INSERT_DATE DATE, LAST_DATE DATE,
+  PRIMARY KEY (ORG_ID, STOC_NO, ITEM_GROUP));
+
+CREATE TABLE WMS_PICK_TASK_M (
+  TASK_NO VARCHAR2(20) PRIMARY KEY, ORG_ID VARCHAR2(20) NOT NULL, STOC_NO VARCHAR2(30) NOT NULL,
+  WAVE_NO VARCHAR2(20), WAVE_TIME DATE NOT NULL, ITEM_GROUP VARCHAR2(20), ASSIGN_USER VARCHAR2(20),
+  STATUS VARCHAR2(2) NOT NULL CHECK (STATUS IN ('0','1','2','3','9')),
+  START_TIME DATE, FINISH_TIME DATE,
+  INSERT_USER VARCHAR2(20), INSERT_DATE DATE, LAST_USER VARCHAR2(20), LAST_DATE DATE);
+
+CREATE TABLE WMS_PICK_TASK_D (
+  TASK_NO VARCHAR2(20) NOT NULL, TASK_SEQ NUMBER(6) NOT NULL, PICK_NO VARCHAR2(20) NOT NULL,
+  PICK_SEQ NUMBER(15) NOT NULL, ITEM_NO VARCHAR2(30) NOT NULL, BATCH_NO VARCHAR2(20) NOT NULL,
+  LOCATION_CODE VARCHAR2(20) NOT NULL, LABLE_ID VARCHAR2(20), PLAN_QTY NUMBER(20,6) NOT NULL,
+  CUT_FLAG VARCHAR2(1) NOT NULL CHECK (CUT_FLAG IN ('Y','N')), PICK_ORDER NUMBER(6),
+  PICKED_QTY NUMBER(20,6), SCAN_TIME DATE,
+  STATUS VARCHAR2(2) NOT NULL CHECK (STATUS IN ('0','1','2','3','9')),
+  ISSUE_NO VARCHAR2(20), ISSUE_SEQ NUMBER(15), INSERT_DATE DATE, LAST_DATE DATE,
+  PRIMARY KEY (TASK_NO, TASK_SEQ));
+
+CREATE TABLE WMS_CUT_TASK (
+  CUT_NO VARCHAR2(20) PRIMARY KEY, ORG_ID VARCHAR2(20) NOT NULL, STOC_NO VARCHAR2(30) NOT NULL,
+  TASK_NO VARCHAR2(20) NOT NULL, TASK_SEQ NUMBER(6) NOT NULL, LABLE_ID VARCHAR2(20) NOT NULL,
+  ITEM_NO VARCHAR2(30) NOT NULL, BATCH_NO VARCHAR2(20) NOT NULL, BEFORE_QTY NUMBER(20,6) NOT NULL,
+  CUT_QTY NUMBER(20,6) NOT NULL, ACTUAL_CUT_QTY NUMBER(20,6), REMAIN_QTY NUMBER(20,6),
+  DIFF_QTY NUMBER(20,6), OUT_LABLE_ID VARCHAR2(20), CUT_USER VARCHAR2(20), CUT_TIME DATE,
+  DEVICE_ID VARCHAR2(30), STATUS VARCHAR2(2) NOT NULL CHECK (STATUS IN ('0','1','2','9')),
+  INSERT_DATE DATE, LAST_DATE DATE);
+
+CREATE TABLE WMS_PUTAWAY_TASK (
+  PUTAWAY_NO VARCHAR2(20) PRIMARY KEY, ORG_ID VARCHAR2(20) NOT NULL, STOC_NO VARCHAR2(30) NOT NULL,
+  SRC_TYPE VARCHAR2(8) NOT NULL CHECK (SRC_TYPE IN ('QIP','CUT','RETURN')), SRC_NO VARCHAR2(20),
+  BATCH_REF VARCHAR2(50), LABLE_ID VARCHAR2(20) NOT NULL, ITEM_NO VARCHAR2(30) NOT NULL,
+  BATCH_NO VARCHAR2(20) NOT NULL, QTY NUMBER(20,6) NOT NULL,
+  AREA_TYPE VARCHAR2(8) NOT NULL CHECK (AREA_TYPE IN ('NORMAL','REJECT')),
+  SUGGEST_LOCATION VARCHAR2(20), ACTUAL_LOCATION VARCHAR2(20), ASSIGN_USER VARCHAR2(20),
+  FINISH_TIME DATE, STATUS VARCHAR2(2) NOT NULL CHECK (STATUS IN ('0','1','9')),
+  INSERT_DATE DATE, LAST_DATE DATE);
+
+CREATE TABLE WMS_HANDOVER_SIGN (
+  SIGN_NO VARCHAR2(20) PRIMARY KEY, ORG_ID VARCHAR2(20) NOT NULL, ISSUE_NO VARCHAR2(20) NOT NULL,
+  TASK_NO VARCHAR2(20), GIVE_USER VARCHAR2(20) NOT NULL, RECV_USER VARCHAR2(20) NOT NULL,
+  RECV_DEPT VARCHAR2(20) NOT NULL, RESULT VARCHAR2(2) NOT NULL CHECK (RESULT IN ('OK','DF')),
+  SIGN_TIME DATE NOT NULL, SIGN_FILE VARCHAR2(200), DEVICE_ID VARCHAR2(30), NOTE VARCHAR2(300),
+  INSERT_DATE DATE);
+
+DECLARE
+  PROCEDURE add_col(p_sql VARCHAR2) IS
+    e_exists EXCEPTION;
+    PRAGMA EXCEPTION_INIT(e_exists, -1430);
+  BEGIN
+    EXECUTE IMMEDIATE p_sql;
+  EXCEPTION WHEN e_exists THEN NULL;
+  END;
+BEGIN
+  add_col('ALTER TABLE WMS_ISSUE_D ADD (LABLE_ID VARCHAR2(20))');
+  add_col('ALTER TABLE WMS_TRANS_D ADD (LABLE_ID VARCHAR2(20))');
+  add_col('ALTER TABLE WMS_STOC_LOCATION ADD (LOCK_QTY NUMBER(20,6))');
+END;
+/
+
+-- ---------- 3. Nạp case 1-7, đối chiếu sau mỗi case ----------
+DECLARE
+  c_org  CONSTANT VARCHAR2(4)  := '4001';
+  c_wh   CONSTANT VARCHAR2(4)  := '4001';
+  c_item CONSTANT VARCHAR2(10) := '4040100514';
+  c_user CONSTANT VARCHAR2(10) := 'DEMO';
+
+  PROCEDURE check_case(p_case VARCHAR2) IS
+    v_bad NUMBER := 0;
+  BEGIN
+    DBMS_OUTPUT.PUT_LINE('--- ' || p_case);
+    FOR r IN (
+      SELECT NVL(s.BATCH_NO, l.BATCH_NO) batch_no, NVL(s.SHELF_NO, l.LOCATION_CODE) shelf,
+             NVL(s.STOC_QTY, 0) stoc, NVL(l.q, 0) roll
+      FROM (SELECT * FROM WMS_STOC_LOCATION WHERE ORG_ID = c_org AND STOC_NO = c_wh AND ITEM_NO = c_item) s
+      FULL OUTER JOIN (
+        SELECT BATCH_NO, LOCATION_CODE, SUM(REMAIN_QTY) q FROM WMS_STOC_LABEL
+        WHERE ORG_ID = c_org AND STOC_NO = c_wh AND ITEM_NO = c_item
+          AND STATUS IN ('AVAILABLE','LOCKED','BLOCKED')
+        GROUP BY BATCH_NO, LOCATION_CODE) l
+      ON l.BATCH_NO = s.BATCH_NO AND l.LOCATION_CODE = s.SHELF_NO
+      ORDER BY 1, 2)
+    LOOP
+      DBMS_OUTPUT.PUT_LINE('  ' || r.batch_no || ' ' || r.shelf || '  ton=' || r.stoc ||
+                           '  cuon=' || r.roll || '  nhan_cu=' || (r.stoc - r.roll));
+      IF r.stoc - r.roll < 0 THEN v_bad := v_bad + 1; END IF;
+    END LOOP;
+    -- Tổng tồn theo mã / lô / vị trí phải bằng nhau
+    FOR r IN (
+      SELECT (SELECT NVL(SUM(STOC_QTY),0) FROM WMS_STOC_M WHERE ITEM_NO = c_item) m,
+             (SELECT NVL(SUM(STOC_QTY),0) FROM WMS_STOC_BATCH WHERE ITEM_NO = c_item) b,
+             (SELECT NVL(SUM(STOC_QTY),0) FROM WMS_STOC_LOCATION WHERE ITEM_NO = c_item) l FROM DUAL)
+    LOOP
+      IF r.m <> r.l OR r.b <> r.l THEN v_bad := v_bad + 1; END IF;
+      DBMS_OUTPUT.PUT_LINE('  tong: STOC_M=' || r.m || ' STOC_BATCH=' || r.b || ' STOC_LOCATION=' || r.l);
+    END LOOP;
+    IF v_bad > 0 THEN RAISE_APPLICATION_ERROR(-20001, 'Lech ton o ' || p_case); END IF;
+  END;
+
+  -- Cộng/trừ tồn ở cả 3 mức (p_qty > 0 nhập, < 0 xuất)
+  PROCEDURE move_stock(p_batch VARCHAR2, p_shelf VARCHAR2, p_qty NUMBER, p_date DATE) IS
+    v_in NUMBER := GREATEST(p_qty, 0);
+    v_out NUMBER := GREATEST(-p_qty, 0);
+  BEGIN
+    MERGE INTO WMS_STOC_LOCATION t USING DUAL
+      ON (t.ORG_ID = c_org AND t.STOC_NO = c_wh AND t.ITEM_NO = c_item AND t.BATCH_NO = p_batch AND t.SHELF_NO = p_shelf)
+      WHEN MATCHED THEN UPDATE SET t.STOC_QTY = t.STOC_QTY + p_qty, t.LAST_DATE = p_date
+      WHEN NOT MATCHED THEN INSERT (ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, SHELF_NO, STOC_QTY, INSERT_DATE, LAST_DATE, LOCK_QTY)
+        VALUES (c_org, c_wh, c_item, p_batch, p_shelf, p_qty, p_date, p_date, 0);
+    MERGE INTO WMS_STOC_BATCH t USING DUAL
+      ON (t.ORG_ID = c_org AND t.STOC_NO = c_wh AND t.ITEM_NO = c_item AND t.BATCH_NO = p_batch)
+      WHEN MATCHED THEN UPDATE SET t.IN_QTY = t.IN_QTY + v_in, t.OUT_QTY = t.OUT_QTY + v_out, t.STOC_QTY = t.STOC_QTY + p_qty
+      WHEN NOT MATCHED THEN INSERT VALUES (c_org, c_wh, c_item, p_batch, v_in, v_out, p_qty);
+    MERGE INTO WMS_STOC_M t USING DUAL
+      ON (t.ORG_ID = c_org AND t.STOC_NO = c_wh AND t.ITEM_NO = c_item)
+      WHEN MATCHED THEN UPDATE SET t.IN_QTY = t.IN_QTY + v_in, t.OUT_QTY = t.OUT_QTY + v_out, t.STOC_QTY = t.STOC_QTY + p_qty
+      WHEN NOT MATCHED THEN INSERT VALUES (c_org, c_wh, c_item, v_in, v_out, p_qty);
+  END;
+
+  PROCEDURE issue_head(p_no VARCHAR2, p_type VARCHAR2, p_src VARCHAR2, p_trans VARCHAR2, p_date DATE, p_in_org VARCHAR2 DEFAULT NULL) IS
+  BEGIN
+    INSERT INTO WMS_ISSUE_M (ISSUE_NO, ORG_ID, STOC_NO, ISSUE_TYPE, ISSUE_DATE, SOURCE_NO, TRANS_TYPE, STATUS,
+                             INSERT_USER, INSERT_DATE, LAST_DATE, CREATE_TYPE, IN_ORG_ID)
+    VALUES (p_no, c_org, c_wh, p_type, p_date, p_src, p_trans, '7', c_user, p_date, p_date, 'B', p_in_org);
+    INSERT INTO WMS_TRANS_M (TRANS_NO, ORG_ID, STOC_NO, TRANS_DATE, TRANS_TYPE, SRC_NO, INOUT_PZ, INSERT_USER, INSERT_DATE)
+    VALUES ('T' || p_no, c_org, c_wh, p_date, p_trans, p_no, 'OUT', c_user, p_date);
+    INSERT INTO WMS_TO_SAP_LIST (INTERFACE_NO, GUID, SOURCE_NO, TRANS_TYPE, CREATE_DATE, IS_SYNC)
+    VALUES ('DEMO', 'G-' || p_no, p_no, p_trans, p_date, 'N');
+  END;
+
+  PROCEDURE issue_line(p_no VARCHAR2, p_seq NUMBER, p_src VARCHAR2, p_src_seq NUMBER, p_batch VARCHAR2,
+                       p_shelf VARCHAR2, p_qty NUMBER, p_date DATE, p_lable VARCHAR2 DEFAULT NULL) IS
+  BEGIN
+    INSERT INTO WMS_ISSUE_D (ISSUE_NO, ISSUE_SEQ, ORG_ID, STOC_NO, SOURCE_NO, SOURCE_SEQ, ITEM_NO, PR_UNIT,
+                             BATCH_NO, LOCATION_CODE, OV_QTY, INSERT_DATE, LAST_DATE, LABLE_ID)
+    VALUES (p_no, p_seq, c_org, c_wh, p_src, p_src_seq, c_item, 'YD', p_batch, p_shelf, p_qty, p_date, p_date, p_lable);
+    INSERT INTO WMS_TRANS_D (TRANS_NO, TRANS_SEQ, ORG_ID, STOC_NO, BATCH_NO, SRC_NO, SRC_SEQ, ITEM_NO, UNIT,
+                             TRANS_QTY, OUT_QTY, LOCATION_CODE, INOUT_PZ, INSERT_DATE, LAST_DATE, LABLE_ID)
+    VALUES ('T' || p_no, p_seq, c_org, c_wh, p_batch, p_no, p_seq, c_item, 'YD',
+            p_qty, p_qty, p_shelf, 'OUT', p_date, p_date, p_lable);
+    move_stock(p_batch, p_shelf, -p_qty, p_date);
+    IF p_lable IS NOT NULL THEN
+      UPDATE WMS_STOC_LABEL
+         SET REMAIN_QTY = REMAIN_QTY - p_qty,
+             STATUS = CASE WHEN REMAIN_QTY - p_qty = 0 THEN 'ISSUED' ELSE 'AVAILABLE' END,
+             LOCK_REF = NULL, LAST_SRC_NO = p_no, LAST_DATE = p_date
+       WHERE LABLE_ID = p_lable;
+    END IF;
+  END;
+
+  PROCEDURE pick(p_no VARCHAR2, p_trans VARCHAR2, p_qty NUMBER, p_date DATE) IS
+  BEGIN
+    INSERT INTO WMS_PICK_M (PICK_NO, ORG_ID, STOC_NO, PICK_TYPE, TRANS_TYPE, REQ_DATE, STATUS, INSERT_USER, INSERT_DATE, LAST_DATE, INTERFACE_NO)
+    VALUES (p_no, c_org, c_wh, '1', p_trans, p_date, '7', c_user, p_date, p_date, 'DEMO');
+    INSERT INTO WMS_PICK_D (PICK_NO, PICK_SEQ, ITEM_NO, REQ_QTY, ALLOW_QTY, FINISH_QTY, INSERT_USER, INSERT_DATE, LAST_DATE)
+    VALUES (p_no, 1, c_item, p_qty, p_qty, p_qty, c_user, p_date, p_date);
+  END;
+
+  PROCEDURE roll(p_id VARCHAR2, p_batch VARCHAR2, p_shelf VARCHAR2, p_qty NUMBER, p_rcpt DATE,
+                 p_type VARCHAR2, p_parent VARCHAR2, p_date DATE) IS
+  BEGIN
+    INSERT INTO WMS_STOC_LABEL (LABLE_ID, ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE, PR_UNIT,
+                                INITIAL_QTY, REMAIN_QTY, RCPT_DATE, SOURCE_TYPE, PARENT_LABLE_ID, STATUS, INSERT_USER, INSERT_DATE)
+    VALUES (p_id, c_org, c_wh, c_item, p_batch, p_shelf, 'YD', p_qty, p_qty, p_rcpt, p_type, p_parent, 'AVAILABLE', c_user, p_date);
+  END;
+BEGIN
+  -- Dọn dữ liệu demo cũ
+  DELETE FROM WMS_PUTAWAY_TASK WHERE PUTAWAY_NO LIKE '%-DEMO-%';
+  DELETE FROM WMS_CUT_TASK WHERE CUT_NO LIKE '%-DEMO-%';
+  DELETE FROM WMS_RELABEL_LOG WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_STOC_LABEL WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_LABEL_CUTOFF WHERE ORG_ID = c_org AND STOC_NO = c_wh;
+  DELETE FROM WMS_STOC_LOCATION WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_STOC_BATCH WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_STOC_M WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_ISSUE_SALEORDER WHERE ISSUE_NO LIKE 'OUTH-DEMO-%';
+  DELETE FROM WMS_ISSUE_D WHERE ISSUE_NO LIKE 'OUTH-DEMO-%';
+  DELETE FROM WMS_ISSUE_M WHERE ISSUE_NO LIKE 'OUTH-DEMO-%';
+  DELETE FROM WMS_TRANS_D WHERE TRANS_NO LIKE 'T%-DEMO-%';
+  DELETE FROM WMS_TRANS_M WHERE TRANS_NO LIKE 'T%-DEMO-%';
+  DELETE FROM WMS_TO_SAP_LIST WHERE GUID LIKE 'G-%-DEMO-%';
+  DELETE FROM WMS_PICK_D WHERE PICK_NO LIKE '%-DEMO-%' AND ITEM_NO = c_item;
+  DELETE FROM WMS_PICK_M WHERE PICK_NO LIKE '%-DEMO-%' AND INTERFACE_NO = 'DEMO';
+  DELETE FROM WMS_RCPT_LABLE WHERE CHK_NO IN ('SL100017100722','RC-DEMO-L01','RC-DEMO-L02');
+  DELETE FROM WMS_RCPT_D WHERE CHK_NO IN ('SL100017100722','RC-DEMO-L01','RC-DEMO-L02');
+  DELETE FROM WMS_RCPT_M WHERE CHK_NO IN ('SL100017100722','RC-DEMO-L01','RC-DEMO-L02');
+
+  -- Danh mục kho/kệ cho case
+  MERGE INTO MMS_WAREHOUSE_MANAGE t USING DUAL ON (t.ORG_ID = c_org AND t.WAREHOUSE_CODE = c_wh)
+    WHEN NOT MATCHED THEN INSERT (ORG_ID, WAREHOUSE_CODE, WAREHOUSE_NAME) VALUES (c_org, c_wh, '[DEMO] Kho vải 4001');
+  FOR s IN (SELECT COLUMN_VALUE loc FROM TABLE(SYS.ODCIVARCHAR2LIST('A-01-01','A-02-01','B-01-01'))) LOOP
+    MERGE INTO MMS_WAREHOUSE_SHELF_MANAGE t USING DUAL
+      ON (t.ORG_ID = c_org AND t.WAREHOUSE_CODE = c_wh AND t.LOCATION_CODE = s.loc)
+      WHEN NOT MATCHED THEN INSERT (ORG_ID, WAREHOUSE_CODE, LOCATION_CODE) VALUES (c_org, c_wh, s.loc);
+  END LOOP;
+  -- Cặp mã theo tài liệu (261/262, 541/542, 201/202; 301, 309 tắt). Z51: [GIẢ ĐỊNH] mở, chưa rõ mã đảo.
+  INSERT INTO T_WMS_TRANSCONFIG VALUES ('261', '262', 'Y');
+  INSERT INTO T_WMS_TRANSCONFIG VALUES ('541', '542', 'Y');
+  INSERT INTO T_WMS_TRANSCONFIG VALUES ('201', '202', 'Y');
+  INSERT INTO T_WMS_TRANSCONFIG VALUES ('301', NULL, 'N');
+  INSERT INTO T_WMS_TRANSCONFIG VALUES ('309', NULL, 'N');
+  INSERT INTO T_WMS_TRANSCONFIG VALUES ('Z51', NULL, 'Y');
+
+  -- CASE 1: tem bản sao (12.076 hiểu là mười hai nghìn không trăm bảy mươi sáu YD)
+  INSERT INTO WMS_RCPT_M VALUES ('SL100017100722', c_org, c_wh, NULL);
+  INSERT INTO WMS_RCPT_D VALUES ('SL100017100722', 10, NULL, NULL, 'YD', 12076);
+  INSERT INTO WMS_RCPT_LABLE
+    SELECT 'OLD-SL722-' || LPAD(LEVEL, 2, '0'), 'SL100017100722', 10, LEVEL, 60, 12076 FROM DUAL CONNECT BY LEVEL <= 60;
+  FOR r IN (SELECT 'L01' b, 'A-01-01' s, 520 q, DATE '2026-10-15' d FROM DUAL UNION ALL
+            SELECT 'L02', 'A-02-01', 300, DATE '2026-11-20' FROM DUAL) LOOP
+    INSERT INTO WMS_RCPT_M VALUES ('RC-DEMO-' || r.b, c_org, c_wh, r.d);
+    INSERT INTO WMS_RCPT_D VALUES ('RC-DEMO-' || r.b, 1, c_item, r.b, 'YD', r.q);
+    INSERT INTO WMS_RCPT_LABLE VALUES ('OLD-DEMO-' || r.b, 'RC-DEMO-' || r.b, 1, 1, 1, r.q);
+    move_stock(r.b, r.s, r.q, r.d);
+  END LOOP;
+  check_case('Case 1: ton dau');
+
+  -- CASE 2: phát nội bộ 261
+  pick('C-DEMO-01', '261', 200, DATE '2026-12-08');
+  issue_head('OUTH-DEMO-01', 'A', 'C-DEMO-01', '261', DATE '2026-12-08');
+  issue_line('OUTH-DEMO-01', 1, 'C-DEMO-01', 1, 'L01', 'A-01-01', 200, DATE '2026-12-08');
+  check_case('Case 2: phat 200 tu L01');
+
+  -- CASE 3: cut-off + 3 cuộn SCM
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, c_wh, 'VAI', DATE '2026-12-10', 'N', c_user, DATE '2026-12-10', NULL);
+  move_stock('L03', 'B-01-01', 155, DATE '2026-12-10');
+  roll('261210107010000101', 'L03', 'B-01-01', 50, DATE '2026-12-10', 'SCM', NULL, DATE '2026-12-10');
+  roll('261210107010000102', 'L03', 'B-01-01', 60, DATE '2026-12-10', 'SCM', NULL, DATE '2026-12-10');
+  roll('261210107010000103', 'L03', 'B-01-01', 45, DATE '2026-12-10', 'SCM', NULL, DATE '2026-12-10');
+  check_case('Case 3: nhap L03');
+
+  -- CASE 4: đổi nhãn 2 cuộn L02 (không phát sinh giao dịch tồn)
+  roll('261212400100000001', 'L02', 'A-02-01', 100, DATE '2026-11-20', 'RELABEL', 'OLD-DEMO-L02', DATE '2026-12-12');
+  roll('261212400100000002', 'L02', 'A-02-01', 120, DATE '2026-11-20', 'RELABEL', 'OLD-DEMO-L02', DATE '2026-12-12');
+  INSERT INTO WMS_RELABEL_LOG VALUES ('RL-DEMO-01', c_org, c_wh, 'OLD-DEMO-L02', '261212400100000001', c_item, 'L02', 'A-02-01', 100, 300, 200, 'OK', NULL, c_user, DATE '2026-12-12');
+  INSERT INTO WMS_RELABEL_LOG VALUES ('RL-DEMO-02', c_org, c_wh, 'OLD-DEMO-L02', '261212400100000002', c_item, 'L02', 'A-02-01', 120, 200, 80, 'OK', NULL, c_user, DATE '2026-12-12');
+  check_case('Case 4: doi nhan L02');
+
+  -- CASE 5: liên xưởng Z51 = phát theo phiếu lĩnh (ISSUE_TYPE A). Không có SO nên không ghi WMS_ISSUE_SALEORDER.
+  -- Quan hệ Z51 <-> PO 45 STO (GS) CHƯA XÁC NHẬN. IN_ORG_ID 4002 là xưởng nhận minh hoạ.
+  pick('Z51-DEMO-01', 'Z51', 500, DATE '2026-12-13');
+  issue_head('OUTH-DEMO-02', 'A', 'Z51-DEMO-01', 'Z51', DATE '2026-12-13', '4002');
+  issue_line('OUTH-DEMO-02', 1, 'Z51-DEMO-01', 1, 'L01', 'A-01-01', 320, DATE '2026-12-13');
+  issue_line('OUTH-DEMO-02', 2, 'Z51-DEMO-01', 1, 'L02', 'A-02-01', 80, DATE '2026-12-13');
+  issue_line('OUTH-DEMO-02', 3, 'Z51-DEMO-01', 1, 'L02', 'A-02-01', 100, DATE '2026-12-13', '261212400100000001');
+  check_case('Case 5: phat lien xuong 500');
+
+  -- CASE 6: trả liệu 30 YD (262), cấp nhãn mới
+  roll('261215400100000001', 'L01', 'A-01-01', 30, DATE '2026-10-15', 'RETURN', NULL, DATE '2026-12-15');
+  INSERT INTO WMS_TRANS_M (TRANS_NO, ORG_ID, STOC_NO, TRANS_DATE, TRANS_TYPE, SRC_NO, INOUT_PZ, INSERT_USER, INSERT_DATE)
+  VALUES ('TR-DEMO-01', c_org, c_wh, DATE '2026-12-15', '262', 'OUTH-DEMO-01', 'IN', c_user, DATE '2026-12-15');
+  INSERT INTO WMS_TRANS_D (TRANS_NO, TRANS_SEQ, ORG_ID, STOC_NO, BATCH_NO, SRC_NO, SRC_SEQ, ITEM_NO, UNIT, TRANS_QTY, IN_QTY, LOCATION_CODE, INOUT_PZ, INSERT_DATE, LABLE_ID)
+  VALUES ('TR-DEMO-01', 1, c_org, c_wh, 'L01', 'OUTH-DEMO-01', 1, c_item, 'YD', 30, 30, 'A-01-01', 'IN', DATE '2026-12-15', '261215400100000001');
+  move_stock('L01', 'A-01-01', 30, DATE '2026-12-15');
+  check_case('Case 6: tra 30 ve L01');
+
+  -- GIẢ ĐỊNH của case 7: L01 (30) và L02 (120) đã phát hết ở phiếu trước
+  pick('C-DEMO-02', '261', 150, DATE '2026-12-16');
+  issue_head('OUTH-DEMO-03', 'A', 'C-DEMO-02', '261', DATE '2026-12-16');
+  issue_line('OUTH-DEMO-03', 1, 'C-DEMO-02', 1, 'L01', 'A-01-01', 30, DATE '2026-12-16', '261215400100000001');
+  issue_line('OUTH-DEMO-03', 2, 'C-DEMO-02', 1, 'L02', 'A-02-01', 120, DATE '2026-12-16', '261212400100000002');
+  UPDATE WMS_LABEL_CUTOFF SET RELABEL_DONE = 'Y', LAST_DATE = DATE '2026-12-16' WHERE ORG_ID = c_org AND STOC_NO = c_wh;
+  check_case('Truoc case 7: phat het L01, L02');
+
+  -- CASE 7: tác vụ soạn hàng -> khoá cuộn -> lấy nguyên …101, cắt 50 từ …102 -> phát -> ký -> chờ cất phần thừa
+  pick('C-DEMO-03', '261', 100, DATE '2026-12-17');
+  INSERT INTO WMS_PICK_TASK_M (TASK_NO, ORG_ID, STOC_NO, WAVE_NO, WAVE_TIME, ITEM_GROUP, ASSIGN_USER, STATUS, INSERT_USER, INSERT_DATE)
+  VALUES ('TASK-DEMO-01', c_org, c_wh, 'WAVE-DEMO-01', DATE '2026-12-17' + 8/24, 'VAI', c_user, '0', c_user, DATE '2026-12-17');
+  INSERT INTO WMS_PICK_TASK_D (TASK_NO, TASK_SEQ, PICK_NO, PICK_SEQ, ITEM_NO, BATCH_NO, LOCATION_CODE, LABLE_ID, PLAN_QTY, CUT_FLAG, PICK_ORDER, STATUS, INSERT_DATE)
+  VALUES ('TASK-DEMO-01', 1, 'C-DEMO-03', 1, c_item, 'L03', 'B-01-01', '261210107010000101', 50, 'N', 1, '0', DATE '2026-12-17');
+  INSERT INTO WMS_PICK_TASK_D (TASK_NO, TASK_SEQ, PICK_NO, PICK_SEQ, ITEM_NO, BATCH_NO, LOCATION_CODE, LABLE_ID, PLAN_QTY, CUT_FLAG, PICK_ORDER, STATUS, INSERT_DATE)
+  VALUES ('TASK-DEMO-01', 2, 'C-DEMO-03', 1, c_item, 'L03', 'B-01-01', '261210107010000102', 50, 'Y', 2, '2', DATE '2026-12-17');
+  UPDATE WMS_STOC_LABEL SET STATUS = 'LOCKED', LOCK_REF = 'TASK-DEMO-01'
+   WHERE LABLE_ID IN ('261210107010000101', '261210107010000102');
+  check_case('Case 7a: tao tac vu, khoa 2 cuon');
+
+  -- Soạn: …101 đến khu hoàn tất, …102 đến khu cắt (LOCATION_CODE giữ B-01-01)
+  UPDATE WMS_PICK_TASK_M SET STATUS = '1', START_TIME = DATE '2026-12-17' + 9/24 WHERE TASK_NO = 'TASK-DEMO-01';
+  UPDATE WMS_STOC_LABEL SET WORK_ZONE = 'DONE' WHERE LABLE_ID = '261210107010000101';
+  UPDATE WMS_STOC_LABEL SET WORK_ZONE = 'CUT' WHERE LABLE_ID = '261210107010000102';
+  INSERT INTO WMS_CUT_TASK (CUT_NO, ORG_ID, STOC_NO, TASK_NO, TASK_SEQ, LABLE_ID, ITEM_NO, BATCH_NO, BEFORE_QTY,
+                            CUT_QTY, ACTUAL_CUT_QTY, REMAIN_QTY, DIFF_QTY, OUT_LABLE_ID, CUT_USER, CUT_TIME, STATUS, INSERT_DATE)
+  VALUES ('CUT-DEMO-01', c_org, c_wh, 'TASK-DEMO-01', 2, '261210107010000102', c_item, 'L03', 60,
+          50, 50, 10, 60 - 50 - 10, '261217400100000001', c_user, DATE '2026-12-17' + 10/24, '2', DATE '2026-12-17');
+
+  -- Xác nhận phát (mốc trừ tồn giai đoạn đầu)
+  issue_head('OUTH-DEMO-04', 'A', 'C-DEMO-03', '261', DATE '2026-12-17');
+  issue_line('OUTH-DEMO-04', 1, 'C-DEMO-03', 1, 'L03', 'B-01-01', 50, DATE '2026-12-17', '261210107010000101');
+  issue_line('OUTH-DEMO-04', 2, 'C-DEMO-03', 1, 'L03', 'B-01-01', 50, DATE '2026-12-17', '261210107010000102');
+  -- Nhãn A (phần giao 50 YD) ghi vào WMS_STOC_LABEL với STATUS ISSUED; dòng phát mang nhãn A
+  INSERT INTO WMS_STOC_LABEL (LABLE_ID, ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE, WORK_ZONE, PR_UNIT,
+                              INITIAL_QTY, REMAIN_QTY, RCPT_DATE, SOURCE_TYPE, PARENT_LABLE_ID, STATUS, LAST_SRC_NO, INSERT_USER, INSERT_DATE)
+  VALUES ('261217400100000001', c_org, c_wh, c_item, 'L03', 'B-01-01', 'DONE', 'YD',
+          50, 0, DATE '2026-12-10', 'CUT', '261210107010000102', 'ISSUED', 'OUTH-DEMO-04', c_user, DATE '2026-12-17');
+  UPDATE WMS_ISSUE_D SET LABLE_ID = '261217400100000001' WHERE ISSUE_NO = 'OUTH-DEMO-04' AND ISSUE_SEQ = 2;
+  UPDATE WMS_TRANS_D SET LABLE_ID = '261217400100000001' WHERE TRANS_NO = 'TOUTH-DEMO-04' AND TRANS_SEQ = 2;
+  UPDATE WMS_PICK_TASK_D SET STATUS = '1', PICKED_QTY = 50, SCAN_TIME = DATE '2026-12-17' + 9.5/24, ISSUE_NO = 'OUTH-DEMO-04', ISSUE_SEQ = 1
+   WHERE TASK_NO = 'TASK-DEMO-01' AND TASK_SEQ = 1;
+  UPDATE WMS_PICK_TASK_D SET STATUS = '3', PICKED_QTY = 50, SCAN_TIME = DATE '2026-12-17' + 10/24, ISSUE_NO = 'OUTH-DEMO-04', ISSUE_SEQ = 2
+   WHERE TASK_NO = 'TASK-DEMO-01' AND TASK_SEQ = 2;
+  UPDATE WMS_PICK_TASK_M SET STATUS = '2', FINISH_TIME = DATE '2026-12-17' + 10.5/24 WHERE TASK_NO = 'TASK-DEMO-01';
+
+  -- Ký bàn giao (giai đoạn sau), rồi tác vụ cất phần thừa …102 (10 YD) về kệ, đang chờ
+  INSERT INTO WMS_HANDOVER_SIGN (SIGN_NO, ORG_ID, ISSUE_NO, TASK_NO, GIVE_USER, RECV_USER, RECV_DEPT, RESULT, SIGN_TIME, INSERT_DATE)
+  VALUES ('SIGN-DEMO-01', c_org, 'OUTH-DEMO-04', 'TASK-DEMO-01', c_user, 'XUONG-DEMO', 'DEPT-DEMO', 'OK', DATE '2026-12-17' + 11/24, DATE '2026-12-17');
+  UPDATE WMS_PICK_TASK_M SET STATUS = '3' WHERE TASK_NO = 'TASK-DEMO-01';
+  INSERT INTO WMS_PUTAWAY_TASK (PUTAWAY_NO, ORG_ID, STOC_NO, SRC_TYPE, SRC_NO, LABLE_ID, ITEM_NO, BATCH_NO, QTY, AREA_TYPE, SUGGEST_LOCATION, STATUS, INSERT_DATE)
+  VALUES ('PA-DEMO-01', c_org, c_wh, 'CUT', 'CUT-DEMO-01', '261210107010000102', c_item, 'L03', 10, 'NORMAL', 'B-01-01', '0', DATE '2026-12-17');
+  check_case('Case 7b: cat vai, phat 100');
+
+  -- Mọi phiếu xuất demo phải tra được trong T_WMS_TRANSCONFIG (như WMS_POST_DAL khi post)
+  DECLARE v_miss NUMBER;
+  BEGIN
+    SELECT COUNT(*) INTO v_miss FROM WMS_ISSUE_M m
+     WHERE m.ISSUE_NO LIKE 'OUTH-DEMO-%'
+       AND NOT EXISTS (SELECT 1 FROM T_WMS_TRANSCONFIG c WHERE c.CODE_NO = m.TRANS_TYPE AND c.IS_OPEN = 'Y');
+    IF v_miss > 0 THEN RAISE_APPLICATION_ERROR(-20002, v_miss || ' phieu xuat demo khong co trong T_WMS_TRANSCONFIG'); END IF;
+    DBMS_OUTPUT.PUT_LINE('--- Phieu xuat demo deu co cau hinh TRANSCONFIG mo');
+  END;
+
+  COMMIT;
+  DBMS_OUTPUT.PUT_LINE('XONG: da commit.');
+END;
+/
+
+-- Câu đối chiếu đúng như tài liệu: phải ra 0 dòng
+SET FEEDBACK ON
+WITH s AS (
+    SELECT ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, SHELF_NO AS LOCATION_CODE, STOC_QTY
+    FROM WMS_STOC_LOCATION
+), l AS (
+    SELECT ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE, SUM(REMAIN_QTY) AS ROLL_QTY
+    FROM WMS_STOC_LABEL
+    WHERE STATUS IN ('AVAILABLE', 'LOCKED', 'BLOCKED')
+    GROUP BY ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE
+)
+SELECT ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE,
+       NVL(s.STOC_QTY, 0)                         AS STOC_QTY,
+       NVL(l.ROLL_QTY, 0)                         AS ROLL_QTY,
+       NVL(s.STOC_QTY, 0) - NVL(l.ROLL_QTY, 0)    AS OLD_REMAIN
+FROM s FULL OUTER JOIN l USING (ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE)
+WHERE NVL(s.STOC_QTY, 0) - NVL(l.ROLL_QTY, 0) < 0;
+
+
+-- #####################################################################
+-- NGUỒN: mock-issue-sim.sql
+-- #####################################################################
+-- =====================================================================
+-- Giả lập phát liệu: cơ chế hiện tại (LOT) so với sau khi quản lý theo cuộn (ROLL)
+-- Chạy SAU mock-test-data.sql và mock-roll-cases.sql (cần bảng *_LABEL, T_WMS_TRANSCONFIG...).
+-- Package PKG_ISSUE_SIM ghi dữ liệu thật vào MES_TEST (như một lần phát liệu), nhưng phần
+-- so sánh bên dưới luôn ROLLBACK về savepoint. Chỉ phần dựng kịch bản (mã liệu 4040100777) được commit.
+-- Quy tắc LOT lấy từ mô tả phát liệu FIFO theo lô; quy tắc ROLL theo case 5/7 của tài liệu thiết kế.
+-- Ngày nhận đầu tiên của lô: MIN(WMS_RCPT_M.RCPT_DATE) và MIN(WMS_STOC_LABEL.RCPT_DATE) [GIẢ ĐỊNH:
+-- WMS_RCPT_LABLE trong mock không có cột ngày/lô].
+-- =====================================================================
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CURRENT_SCHEMA = MES_TEST;
+SET SERVEROUTPUT ON SIZE UNLIMITED FEEDBACK OFF LINESIZE 200
+
+CREATE OR REPLACE PACKAGE PKG_ISSUE_SIM AS
+  -- p_mode: 'LOT' (hiện tại) hoặc 'ROLL' (sau khi quản lý theo cuộn)
+  PROCEDURE issue(p_pick_no VARCHAR2, p_issue_no VARCHAR2, p_mode VARCHAR2, p_date DATE);
+END PKG_ISSUE_SIM;
+/
+
+CREATE OR REPLACE PACKAGE BODY PKG_ISSUE_SIM AS
+  g_org   VARCHAR2(20);
+  g_stoc  VARCHAR2(30);
+  g_no    VARCHAR2(20);
+  g_trans VARCHAR2(8);
+  g_date  DATE;
+  g_seq   NUMBER;
+
+  PROCEDURE take_stock(p_item VARCHAR2, p_batch VARCHAR2, p_shelf VARCHAR2, p_qty NUMBER) IS
+    v_left NUMBER;
+  BEGIN
+    UPDATE WMS_STOC_LOCATION SET STOC_QTY = STOC_QTY - p_qty, LAST_DATE = g_date
+     WHERE ORG_ID = g_org AND STOC_NO = g_stoc AND ITEM_NO = p_item AND BATCH_NO = p_batch AND SHELF_NO = p_shelf
+     RETURNING STOC_QTY INTO v_left;
+    IF v_left < 0 THEN RAISE_APPLICATION_ERROR(-20013, 'Ton am o ' || p_batch || '/' || p_shelf); END IF;
+    UPDATE WMS_STOC_BATCH SET STOC_QTY = STOC_QTY - p_qty, OUT_QTY = NVL(OUT_QTY, 0) + p_qty
+     WHERE ORG_ID = g_org AND STOC_NO = g_stoc AND ITEM_NO = p_item AND BATCH_NO = p_batch;
+    UPDATE WMS_STOC_M SET STOC_QTY = STOC_QTY - p_qty, OUT_QTY = NVL(OUT_QTY, 0) + p_qty
+     WHERE ORG_ID = g_org AND STOC_NO = g_stoc AND ITEM_NO = p_item;
+  END;
+
+  PROCEDURE add_line(p_item VARCHAR2, p_src_seq NUMBER, p_batch VARCHAR2, p_shelf VARCHAR2,
+                     p_qty NUMBER, p_lable VARCHAR2, p_note VARCHAR2) IS
+  BEGIN
+    g_seq := g_seq + 1;
+    INSERT INTO WMS_ISSUE_D (ISSUE_NO, ISSUE_SEQ, ORG_ID, STOC_NO, SOURCE_NO, SOURCE_SEQ, ITEM_NO, PR_UNIT,
+                             BATCH_NO, LOCATION_CODE, OV_QTY, INSERT_DATE, LAST_DATE, LABLE_ID)
+    VALUES (g_no, g_seq, g_org, g_stoc, NULL, p_src_seq, p_item, 'YD', p_batch, p_shelf, p_qty, g_date, g_date, p_lable);
+    INSERT INTO WMS_TRANS_D (TRANS_NO, TRANS_SEQ, ORG_ID, STOC_NO, BATCH_NO, SRC_NO, SRC_SEQ, ITEM_NO, UNIT,
+                             TRANS_QTY, OUT_QTY, LOCATION_CODE, INOUT_PZ, INSERT_DATE, LAST_DATE, LABLE_ID)
+    VALUES ('T' || g_no, g_seq, g_org, g_stoc, p_batch, g_no, g_seq, p_item, 'YD',
+            p_qty, p_qty, p_shelf, 'OUT', g_date, g_date, p_lable);
+    take_stock(p_item, p_batch, p_shelf, p_qty);
+    DBMS_OUTPUT.PUT_LINE('    dong ' || g_seq || ': ' || RPAD(p_batch, 4) || RPAD(p_shelf, 9) || LPAD(p_qty, 6) ||
+                         '  nhan=' || NVL(p_lable, '(nhan cu / theo lo)') || p_note);
+  END;
+
+  PROCEDURE issue(p_pick_no VARCHAR2, p_issue_no VARCHAR2, p_mode VARCHAR2, p_date DATE) IS
+    v_need NUMBER;
+    v_take NUMBER;
+    v_old  NUMBER;
+    v_n    NUMBER;
+  BEGIN
+    IF p_mode NOT IN ('LOT', 'ROLL') THEN RAISE_APPLICATION_ERROR(-20010, 'p_mode phai la LOT hoac ROLL'); END IF;
+    g_no := p_issue_no; g_date := p_date; g_seq := 0;
+    SELECT ORG_ID, STOC_NO, TRANS_TYPE INTO g_org, g_stoc, g_trans FROM WMS_PICK_M WHERE PICK_NO = p_pick_no;
+
+    -- TRANS_TYPE lấy từ phiếu lĩnh, phải là mã chiều xuất đang mở
+    SELECT COUNT(*) INTO v_n FROM T_WMS_TRANSCONFIG WHERE CODE_NO = g_trans AND IS_OPEN = 'Y';
+    IF g_trans IS NULL OR v_n = 0 THEN
+      RAISE_APPLICATION_ERROR(-20011, 'TRANS_TYPE ' || NVL(g_trans, '(rong)') || ' khong co trong T_WMS_TRANSCONFIG (IS_OPEN=Y)');
+    END IF;
+
+    INSERT INTO WMS_ISSUE_M (ISSUE_NO, ORG_ID, STOC_NO, ISSUE_TYPE, ISSUE_DATE, SOURCE_NO, TRANS_TYPE, STATUS,
+                             INSERT_USER, INSERT_DATE, LAST_DATE, CREATE_TYPE)
+    VALUES (g_no, g_org, g_stoc, 'A', g_date, p_pick_no, g_trans, '7', 'SIM', g_date, g_date, 'B');
+    INSERT INTO WMS_TRANS_M (TRANS_NO, ORG_ID, STOC_NO, TRANS_DATE, TRANS_TYPE, SRC_NO, INOUT_PZ, INSERT_USER, INSERT_DATE)
+    VALUES ('T' || g_no, g_org, g_stoc, g_date, g_trans, g_no, 'OUT', 'SIM', g_date);
+    INSERT INTO WMS_TO_SAP_LIST (INTERFACE_NO, GUID, SOURCE_NO, TRANS_TYPE, CREATE_DATE, IS_SYNC)
+    VALUES ('SIM', 'G-' || g_no, g_no, g_trans, g_date, 'N');
+
+    FOR ln IN (SELECT PICK_SEQ, ITEM_NO, REQ_QTY - NVL(FINISH_QTY, 0) need
+                 FROM WMS_PICK_D WHERE PICK_NO = p_pick_no AND REQ_QTY - NVL(FINISH_QTY, 0) > 0
+                ORDER BY PICK_SEQ) LOOP
+      v_need := ln.need;
+      DBMS_OUTPUT.PUT_LINE('  dong linh ' || ln.PICK_SEQ || ' can ' || v_need);
+      -- Lô theo FIFO: ngày nhận ĐẦU TIÊN của lô, rồi BATCH_NO, SHELF_NO
+      FOR lot IN (
+        SELECT s.BATCH_NO, s.SHELF_NO, s.STOC_QTY, NVL(s.LOCK_QTY, 0) lk
+          FROM WMS_STOC_LOCATION s
+         WHERE s.ORG_ID = g_org AND s.STOC_NO = g_stoc AND s.ITEM_NO = ln.ITEM_NO AND s.STOC_QTY > 0
+         ORDER BY LEAST(
+                    NVL((SELECT MIN(m.RCPT_DATE) FROM WMS_RCPT_D d JOIN WMS_RCPT_M m ON m.CHK_NO = d.CHK_NO
+                          WHERE d.ITEM_NO = s.ITEM_NO AND d.BATCH_NO = s.BATCH_NO AND m.ORG_ID = s.ORG_ID), DATE '9999-12-31'),
+                    NVL((SELECT MIN(l.RCPT_DATE) FROM WMS_STOC_LABEL l
+                          WHERE l.ORG_ID = s.ORG_ID AND l.STOC_NO = s.STOC_NO AND l.ITEM_NO = s.ITEM_NO
+                            AND l.BATCH_NO = s.BATCH_NO), DATE '9999-12-31')),
+                  s.BATCH_NO, s.SHELF_NO
+           FOR UPDATE OF s.STOC_QTY) LOOP
+        EXIT WHEN v_need <= 0;
+        IF p_mode = 'LOT' THEN
+          v_take := LEAST(v_need, lot.STOC_QTY - lot.lk);
+          IF v_take > 0 THEN
+            add_line(ln.ITEM_NO, ln.PICK_SEQ, lot.BATCH_NO, lot.SHELF_NO, v_take, NULL, NULL);
+            v_need := v_need - v_take;
+          END IF;
+        ELSE
+          -- Phần nhãn cũ = tồn lô - Σ cuộn còn lại (AVAILABLE/LOCKED/BLOCKED); LOCK_QTY khoá phần nhãn cũ
+          SELECT lot.STOC_QTY - NVL(SUM(REMAIN_QTY), 0) INTO v_old FROM WMS_STOC_LABEL
+           WHERE ORG_ID = g_org AND STOC_NO = g_stoc AND ITEM_NO = ln.ITEM_NO
+             AND BATCH_NO = lot.BATCH_NO AND LOCATION_CODE = lot.SHELF_NO
+             AND STATUS IN ('AVAILABLE', 'LOCKED', 'BLOCKED');
+          v_take := LEAST(v_need, GREATEST(v_old - lot.lk, 0));
+          IF v_take > 0 THEN
+            add_line(ln.ITEM_NO, ln.PICK_SEQ, lot.BATCH_NO, lot.SHELF_NO, v_take, NULL, NULL);
+            v_need := v_need - v_take;
+          END IF;
+          FOR r IN (SELECT LABLE_ID, REMAIN_QTY FROM WMS_STOC_LABEL
+                     WHERE ORG_ID = g_org AND STOC_NO = g_stoc AND ITEM_NO = ln.ITEM_NO
+                       AND BATCH_NO = lot.BATCH_NO AND LOCATION_CODE = lot.SHELF_NO
+                       AND STATUS = 'AVAILABLE' AND REMAIN_QTY > 0
+                     ORDER BY LABLE_ID FOR UPDATE) LOOP
+            EXIT WHEN v_need <= 0;
+            v_take := LEAST(v_need, r.REMAIN_QTY);
+            add_line(ln.ITEM_NO, ln.PICK_SEQ, lot.BATCH_NO, lot.SHELF_NO, v_take, r.LABLE_ID,
+                     CASE WHEN v_take < r.REMAIN_QTY THEN '  <-- CAN CAT (con ' || (r.REMAIN_QTY - v_take) || ')' END);
+            UPDATE WMS_STOC_LABEL
+               SET REMAIN_QTY = REMAIN_QTY - v_take,
+                   STATUS = CASE WHEN REMAIN_QTY - v_take = 0 THEN 'ISSUED' ELSE 'AVAILABLE' END,
+                   WORK_ZONE = CASE WHEN REMAIN_QTY - v_take > 0 THEN 'CUT' ELSE WORK_ZONE END,
+                   LAST_SRC_NO = g_no, LAST_DATE = g_date
+             WHERE LABLE_ID = r.LABLE_ID;
+            v_need := v_need - v_take;
+          END LOOP;
+        END IF;
+      END LOOP;
+      IF v_need > 0 THEN
+        RAISE_APPLICATION_ERROR(-20012, 'Thieu ton ' || ln.ITEM_NO || ': con thieu ' || v_need || ' (khong phat mot phan)');
+      END IF;
+      UPDATE WMS_PICK_D SET FINISH_QTY = NVL(FINISH_QTY, 0) + ln.need
+       WHERE PICK_NO = p_pick_no AND PICK_SEQ = ln.PICK_SEQ;
+    END LOOP;
+  END issue;
+END PKG_ISSUE_SIM;
+/
+SHOW ERRORS PACKAGE BODY PKG_ISSUE_SIM
+
+-- ---------- Dựng kịch bản (commit): mã liệu 4040100777, kho 4001 ----------
+DECLARE
+  c_item CONSTANT VARCHAR2(10) := '4040100777';
+  PROCEDURE lot(p_batch VARCHAR2, p_shelf VARCHAR2, p_qty NUMBER, p_rcpt DATE) IS
+  BEGIN
+    INSERT INTO WMS_RCPT_M VALUES ('RC-SIM-' || p_batch, '4001', '4001', p_rcpt);
+    INSERT INTO WMS_RCPT_D VALUES ('RC-SIM-' || p_batch, 1, c_item, p_batch, 'YD', p_qty);
+    INSERT INTO WMS_STOC_LOCATION (ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, SHELF_NO, STOC_QTY, INSERT_DATE, LAST_DATE, LOCK_QTY)
+    VALUES ('4001', '4001', c_item, p_batch, p_shelf, p_qty, p_rcpt, p_rcpt, 0);
+    INSERT INTO WMS_STOC_BATCH VALUES ('4001', '4001', c_item, p_batch, p_qty, 0, p_qty);
+  END;
+  PROCEDURE roll(p_id VARCHAR2, p_batch VARCHAR2, p_shelf VARCHAR2, p_qty NUMBER, p_rcpt DATE, p_type VARCHAR2) IS
+  BEGIN
+    INSERT INTO WMS_STOC_LABEL (LABLE_ID, ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE, PR_UNIT, INITIAL_QTY,
+                                REMAIN_QTY, RCPT_DATE, SOURCE_TYPE, STATUS, INSERT_USER, INSERT_DATE)
+    VALUES (p_id, '4001', '4001', c_item, p_batch, p_shelf, 'YD', p_qty, p_qty, p_rcpt, p_type, 'AVAILABLE', 'SIM', p_rcpt);
+  END;
+BEGIN
+  DELETE FROM WMS_ISSUE_D WHERE ISSUE_NO LIKE 'OUTH-SIM-%';
+  DELETE FROM WMS_ISSUE_M WHERE ISSUE_NO LIKE 'OUTH-SIM-%';
+  DELETE FROM WMS_TRANS_D WHERE TRANS_NO LIKE 'TOUTH-SIM-%';
+  DELETE FROM WMS_TRANS_M WHERE TRANS_NO LIKE 'TOUTH-SIM-%';
+  DELETE FROM WMS_TO_SAP_LIST WHERE GUID LIKE 'G-OUTH-SIM-%';
+  DELETE FROM WMS_PICK_D WHERE PICK_NO LIKE 'P-SIM-%';
+  DELETE FROM WMS_PICK_M WHERE PICK_NO LIKE 'P-SIM-%';
+  DELETE FROM WMS_STOC_LABEL WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_STOC_LOCATION WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_STOC_BATCH WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_STOC_M WHERE ITEM_NO = c_item;
+  DELETE FROM WMS_RCPT_D WHERE CHK_NO LIKE 'RC-SIM-%';
+  DELETE FROM WMS_RCPT_M WHERE CHK_NO LIKE 'RC-SIM-%';
+  -- S01: 500 = nhãn cũ 300 + 2 cuộn đổi nhãn (120, 80); S02: 400 toàn nhãn cũ; S03: 3 cuộn SCM (155)
+  lot('S01', 'A-05-01', 500, DATE '2026-11-01');
+  roll('SIM-S01-R1', 'S01', 'A-05-01', 120, DATE '2026-11-01', 'RELABEL');
+  roll('SIM-S01-R2', 'S01', 'A-05-01', 80, DATE '2026-11-01', 'RELABEL');
+  lot('S02', 'A-05-02', 400, DATE '2026-11-10');
+  lot('S03', 'B-05-01', 155, DATE '2026-12-01');
+  roll('SIM-S03-R1', 'S03', 'B-05-01', 50, DATE '2026-12-01', 'SCM');
+  roll('SIM-S03-R2', 'S03', 'B-05-01', 60, DATE '2026-12-01', 'SCM');
+  roll('SIM-S03-R3', 'S03', 'B-05-01', 45, DATE '2026-12-01', 'SCM');
+  INSERT INTO WMS_STOC_M VALUES ('4001', '4001', c_item, 1055, 0, 1055);
+  -- Ba yêu cầu: A 650 (vượt lô S01), B 380 (cần cắt cuộn), C 1100 (thiếu tồn), D mã biến động tắt
+  FOR r IN (SELECT 'P-SIM-A' n, '261' t, 650 q FROM DUAL UNION ALL SELECT 'P-SIM-B', '261', 380 FROM DUAL
+            UNION ALL SELECT 'P-SIM-C', '261', 1100 FROM DUAL UNION ALL SELECT 'P-SIM-D', '301', 100 FROM DUAL) LOOP
+    INSERT INTO WMS_PICK_M (PICK_NO, ORG_ID, STOC_NO, PICK_TYPE, TRANS_TYPE, REQ_DATE, STATUS, INSERT_USER, INSERT_DATE, LAST_DATE, INTERFACE_NO)
+    VALUES (r.n, '4001', '4001', '1', r.t, DATE '2026-12-20', '1', 'SIM', DATE '2026-12-20', DATE '2026-12-20', 'SIM');
+    INSERT INTO WMS_PICK_D (PICK_NO, PICK_SEQ, ITEM_NO, REQ_QTY, ALLOW_QTY, FINISH_QTY, INSERT_USER, INSERT_DATE, LAST_DATE)
+    VALUES (r.n, 1, c_item, r.q, r.q, 0, 'SIM', DATE '2026-12-20', DATE '2026-12-20');
+  END LOOP;
+  COMMIT;
+END;
+/
+
+-- ---------- So sánh: mỗi lần chạy xong đều ROLLBACK về savepoint ----------
+DECLARE
+  c_item CONSTANT VARCHAR2(10) := '4040100777';
+  v_total NUMBER;
+  PROCEDURE recon IS
+  BEGIN
+    FOR r IN (
+      SELECT s.BATCH_NO b, s.SHELF_NO sh, s.STOC_QTY q,
+             NVL((SELECT SUM(REMAIN_QTY) FROM WMS_STOC_LABEL l WHERE l.ITEM_NO = s.ITEM_NO AND l.BATCH_NO = s.BATCH_NO
+                    AND l.LOCATION_CODE = s.SHELF_NO AND l.STATUS IN ('AVAILABLE', 'LOCKED', 'BLOCKED')), 0) roll
+        FROM WMS_STOC_LOCATION s WHERE s.ITEM_NO = c_item ORDER BY 1, 2) LOOP
+      DBMS_OUTPUT.PUT_LINE('    ton ' || r.b || ' ' || RPAD(r.sh, 9) || 'lo=' || LPAD(r.q, 4) || '  cuon=' || LPAD(r.roll, 4) ||
+                           '  nhan_cu=' || LPAD(r.q - r.roll, 4) || CASE WHEN r.q - r.roll < 0 THEN '   <-- LECH (am)' END);
+    END LOOP;
+  END;
+BEGIN
+  FOR p IN (SELECT 'P-SIM-A' n, 'A: lĩnh 650 YD' d FROM DUAL UNION ALL SELECT 'P-SIM-B', 'B: lĩnh 380 YD (cuộn bị cắt dở)' FROM DUAL
+            UNION ALL SELECT 'P-SIM-C', 'C: lĩnh 1100 YD (tồn chỉ 1055)' FROM DUAL
+            UNION ALL SELECT 'P-SIM-D', 'D: lĩnh 100 YD, TRANS_TYPE 301 (đang tắt)' FROM DUAL) LOOP
+    DBMS_OUTPUT.PUT_LINE('=== ' || p.d);
+    FOR m IN (SELECT 'LOT' md, 'HIEN TAI (theo lo)' tx FROM DUAL UNION ALL SELECT 'ROLL', 'SAU KHI QUAN LY THEO CUON' FROM DUAL) LOOP
+      DBMS_OUTPUT.PUT_LINE('  -- ' || m.tx);
+      SAVEPOINT sp;
+      BEGIN
+        PKG_ISSUE_SIM.issue(p.n, 'OUTH-SIM-1', m.md, DATE '2026-12-20');
+        recon;
+      EXCEPTION WHEN OTHERS THEN
+        DBMS_OUTPUT.PUT_LINE('    LOI: ' || SQLERRM);
+      END;
+      ROLLBACK TO sp;
+    END LOOP;
+  END LOOP;
+  SELECT SUM(STOC_QTY) INTO v_total FROM WMS_STOC_LOCATION WHERE ITEM_NO = c_item;
+  DBMS_OUTPUT.PUT_LINE('=== Sau khi ROLLBACK, ton goc: ' || v_total || ' (phai = 1055)');
+END;
+/
+
+
+-- #####################################################################
+-- NGUỒN: mock-roll-testseed.sql
+-- #####################################################################
+-- =====================================================================
+-- DỮ LIỆU KIỂM THỬ cho ứng dụng WinForms "phát liệu theo lô -> theo cuộn" (MES_TEST, MOCK)
+-- Khác mock-roll-cases.sql (nạp TRẠNG THÁI SAU case 1-7): script này nạp TRẠNG THÁI TRƯỚC từng case,
+-- để ứng dụng tự chạy phân bổ / soạn hàng / cắt / phát rồi so với "kết quả mong đợi" (xem
+-- mock-roll-testseed.md). Mỗi kịch bản dùng mã liệu riêng (9990000001..17) nên chạy độc lập nhau.
+--
+-- THỨ TỰ CHẠY: mock-test-data.sql -> mock-roll-cases.sql -> script này.
+--   (mock-roll-cases.sql DROP/CREATE lại các bảng cuộn nên xoá mất dữ liệu của script này.)
+-- CHẠY LẠI = RESET: xoá sạch dữ liệu của chính nó (mã liệu 99900000xx, kho T*, chứng từ *-TST-*) rồi nạp lại.
+-- Tuỳ chọn chế độ cho 'Reset dữ liệu test': đổi c_relabel_roll_wh ở đầu khối PL/SQL ('Y'/'N') cho kho TROLL.
+--
+-- [GIẢ ĐỊNH] cần chốt với bạn:
+--   * T_ITEM_GROUP_MOCK (ITEM_NO -> ITEM_GROUP): DB mock không có bảng danh mục vật tư có nhóm vật tư.
+--   * Ngày nhận đầu tiên của lô = MIN(WMS_RCPT_M.RCPT_DATE) nối WMS_RCPT_D theo (STOC_NO, ITEM_NO, BATCH_NO).
+--   * Tồn cuộn: STOC_QTY lô = nhãn cũ còn lại + Σ REMAIN_QTY cuộn AVAILABLE/LOCKED/BLOCKED (kể cả cuộn ở khu CUT).
+-- =====================================================================
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+ALTER SESSION SET CURRENT_SCHEMA = MES_TEST;
+SET SERVEROUTPUT ON SIZE UNLIMITED FEEDBACK OFF LINESIZE 200
+
+CREATE TABLE IF NOT EXISTS T_ITEM_GROUP_MOCK (
+  ITEM_NO VARCHAR2(30) PRIMARY KEY, ITEM_GROUP VARCHAR2(20) NOT NULL, ITEM_NAME VARCHAR2(100));
+
+DECLARE
+  c_org  CONSTANT VARCHAR2(4)  := '4001';
+  c_user CONSTANT VARCHAR2(10) := 'TST';
+  -- Chế độ cuộn của kho TROLL / nhóm VAI (đổi 'N' để thử "kho chưa chuyển")
+  c_relabel_roll_wh CONSTANT VARCHAR2(1) := 'Y';
+  d DATE := DATE '2026-12-16';
+
+  PROCEDURE grp(p_item VARCHAR2, p_group VARCHAR2, p_name VARCHAR2) IS
+  BEGIN
+    INSERT INTO T_ITEM_GROUP_MOCK VALUES (p_item, p_group, p_name);
+  END;
+
+  -- Lô + vị trí: tồn, ngày nhận đầu, cùng phiếu nhận + tem cũ (bản sao theo dòng nhận)
+  PROCEDURE lot(p_wh VARCHAR2, p_item VARCHAR2, p_batch VARCHAR2, p_shelf VARCHAR2, p_qty NUMBER, p_rcpt DATE,
+                p_lock NUMBER DEFAULT 0) IS
+    v_chk VARCHAR2(20) := 'RC-TST-' || SUBSTR(p_item, -2) || p_batch;
+  BEGIN
+    INSERT INTO WMS_STOC_LOCATION (ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, SHELF_NO, STOC_QTY, INSERT_DATE, LAST_DATE, LOCK_QTY)
+    VALUES (c_org, p_wh, p_item, p_batch, p_shelf, p_qty, p_rcpt, p_rcpt, p_lock);
+    INSERT INTO WMS_RCPT_M VALUES (v_chk, c_org, p_wh, p_rcpt);
+    INSERT INTO WMS_RCPT_D VALUES (v_chk, 1, p_item, p_batch, 'YD', p_qty);
+    -- tem cũ: LABLE_QTY = RCPT_QTY cả dòng, lặp trên mọi tem (đúng bản chất tem sao chép)
+    INSERT INTO WMS_RCPT_LABLE SELECT 'OLD-' || SUBSTR(v_chk, 4) || '-' || LPAD(LEVEL, 2, '0'), v_chk, 1, LEVEL, 2, p_qty
+      FROM DUAL CONNECT BY LEVEL <= 2;
+  END;
+
+  -- Cuộn (WMS_STOC_LABEL)
+  PROCEDURE roll(p_id VARCHAR2, p_wh VARCHAR2, p_item VARCHAR2, p_batch VARCHAR2, p_shelf VARCHAR2,
+                 p_init NUMBER, p_remain NUMBER, p_rcpt DATE, p_status VARCHAR2 DEFAULT 'AVAILABLE',
+                 p_zone VARCHAR2 DEFAULT NULL, p_type VARCHAR2 DEFAULT 'SCM', p_lock VARCHAR2 DEFAULT NULL) IS
+  BEGIN
+    INSERT INTO WMS_STOC_LABEL (LABLE_ID, ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, LOCATION_CODE, WORK_ZONE, PR_UNIT,
+                                INITIAL_QTY, REMAIN_QTY, RCPT_DATE, SOURCE_TYPE, STATUS, LOCK_REF, INSERT_USER, INSERT_DATE)
+    VALUES (p_id, c_org, p_wh, p_item, p_batch, p_shelf, p_zone, 'YD', p_init, p_remain, p_rcpt, p_type, p_status, p_lock, c_user, p_rcpt);
+  END;
+
+  PROCEDURE pk(p_no VARCHAR2, p_wh VARCHAR2, p_type VARCHAR2, p_trans VARCHAR2, p_remark VARCHAR2,
+               p_order VARCHAR2 DEFAULT NULL) IS
+  BEGIN
+    INSERT INTO WMS_PICK_M (PICK_NO, ORG_ID, STOC_NO, PICK_TYPE, DEPT_NO, COST_CENTER, TRANS_TYPE, REQ_DATE, REMARK, STATUS,
+                            INSERT_USER, INSERT_DATE, LAST_DATE, INTERFACE_NO, ORDER_NO)
+    VALUES (p_no, c_org, p_wh, p_type, 'PP2L21', 'C400040023', p_trans, d, p_remark, '7', c_user, d, d, 'TEST', p_order);
+  END;
+  PROCEDURE pd(p_no VARCHAR2, p_seq NUMBER, p_item VARCHAR2, p_req NUMBER, p_fin NUMBER DEFAULT 0,
+               p_so VARCHAR2 DEFAULT NULL, p_po VARCHAR2 DEFAULT NULL, p_del VARCHAR2 DEFAULT NULL) IS
+  BEGIN
+    INSERT INTO WMS_PICK_D (PICK_NO, PICK_SEQ, RESERVED_NO, RESERVED_SEQ, ITEM_NO, REQ_QTY, ALLOW_QTY, FINISH_QTY,
+                            INSERT_USER, INSERT_DATE, LAST_DATE, COL3, PRODUCTION_ORDER, IS_DELETE)
+    VALUES (p_no, p_seq, '29' || SUBSTR(p_no, -4), p_seq, p_item, p_req, p_req, p_fin, c_user, d, d, p_so, p_po, p_del);
+  END;
+BEGIN
+  -- ============ DỌN DỮ LIỆU CŨ CỦA SCRIPT NÀY ============
+  DELETE FROM WMS_HANDOVER_SIGN WHERE ISSUE_NO LIKE '%-TST-%' OR SIGN_NO LIKE '%-TST-%';
+  DELETE FROM WMS_PUTAWAY_TASK WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_CUT_TASK WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_PICK_TASK_D WHERE ITEM_NO LIKE '99900000%' OR TASK_NO LIKE 'TASK-TST-%';
+  DELETE FROM WMS_PICK_TASK_M WHERE TASK_NO LIKE 'TASK-TST-%';
+  DELETE FROM WMS_RELABEL_LOG WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_STOC_LABEL WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_LABEL_CUTOFF WHERE STOC_NO IN ('TLOT','TROLL','TGATE','TMIX','TREC');
+  DELETE FROM WMS_TRANS_D WHERE TRANS_NO LIKE 'T%-TST-%' OR ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_TRANS_M WHERE TRANS_NO LIKE 'T%-TST-%';
+  DELETE FROM WMS_ISSUE_SALEORDER WHERE ISSUE_NO LIKE '%-TST-%';
+  DELETE FROM WMS_ISSUE_D WHERE ISSUE_NO LIKE '%-TST-%' OR ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_ISSUE_M WHERE ISSUE_NO LIKE '%-TST-%';
+  DELETE FROM WMS_TO_SAP_LIST WHERE GUID LIKE 'G-%-TST-%';
+  DELETE FROM WMS_PICK_D WHERE PICK_NO LIKE '%-TST-%';
+  DELETE FROM WMS_PICK_M WHERE PICK_NO LIKE '%-TST-%';
+  DELETE FROM WMS_ADJUST_STOC_D WHERE ADJUST_NO LIKE '%-TST-%';
+  DELETE FROM WMS_ADJUST_STOC_M WHERE ADJUST_NO LIKE '%-TST-%';
+  DELETE FROM WMS_RCPT_LABLE WHERE CHK_NO LIKE 'RC-TST-%';
+  DELETE FROM WMS_RCPT_D WHERE CHK_NO LIKE 'RC-TST-%';
+  DELETE FROM WMS_RCPT_M WHERE CHK_NO LIKE 'RC-TST-%';
+  DELETE FROM WMS_STOC_LOCATION WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_STOC_BATCH WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM WMS_STOC_M WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM T_ITEM_GROUP_MOCK WHERE ITEM_NO LIKE '99900000%';
+  DELETE FROM MMS_WAREHOUSE_SHELF_MANAGE WHERE ORG_ID = c_org AND WAREHOUSE_CODE IN ('TLOT','TROLL','TGATE','TMIX','TREC');
+  DELETE FROM MMS_WAREHOUSE_MANAGE WHERE ORG_ID = c_org AND WAREHOUSE_CODE IN ('TLOT','TROLL','TGATE','TMIX','TREC');
+
+  -- ============ DANH MỤC: kho, kệ, TRANS_TYPE, nhóm vật tư ============
+  FOR w IN (SELECT 'TLOT' c, '[TEST] Kho chế độ LÔ (RELABEL_DONE=N)' n FROM DUAL UNION ALL
+            SELECT 'TROLL', '[TEST] Kho chế độ CUỘN (RELABEL_DONE=Y)' FROM DUAL UNION ALL
+            SELECT 'TGATE', '[TEST] Kho kiểm tra điều kiện chuyển chế độ' FROM DUAL UNION ALL
+            SELECT 'TMIX',  '[TEST] Kho 1 phiếu nhiều nhóm vật tư' FROM DUAL UNION ALL
+            SELECT 'TREC',  '[TEST] Kho đối chiếu lệch' FROM DUAL) LOOP
+    INSERT INTO MMS_WAREHOUSE_MANAGE (ORG_ID, WAREHOUSE_CODE, WAREHOUSE_NAME) VALUES (c_org, w.c, w.n);
+    FOR s IN (SELECT COLUMN_VALUE loc FROM TABLE(SYS.ODCIVARCHAR2LIST('A-01-01','A-02-01','A-05-01','A-05-02','B-05-01','CUT-01','DONE-01'))) LOOP
+      INSERT INTO MMS_WAREHOUSE_SHELF_MANAGE (ORG_ID, WAREHOUSE_CODE, LOCATION_CODE) VALUES (c_org, w.c, s.loc);
+    END LOOP;
+  END LOOP;
+  -- TRANS_TYPE: 261/262, 541/542, 201/202 mở; 301, 309 tắt; Z51 mở (giả định); '999' CỐ Ý không có (để thử lỗi)
+  MERGE INTO T_WMS_TRANSCONFIG t USING (SELECT 'Z51' c, CAST(NULL AS VARCHAR2(10)) tc, 'Y' o FROM DUAL) s ON (t.CODE_NO = s.c)
+    WHEN NOT MATCHED THEN INSERT (CODE_NO, TCODE_NO, IS_OPEN) VALUES (s.c, s.tc, s.o);
+
+  -- Nhóm vật tư (VAI = vải, DA = da, PU, PHU = phụ liệu không cấu hình cut-off)
+  grp('9990000001','VAI','Vải A - FIFO theo lô');            grp('9990000002','VAI','Vải B - nhãn cũ + cuộn đổi nhãn');
+  grp('9990000003','VAI','Vải C - trả liệu chế độ lô');       grp('9990000004','VAI','Vải D - còn nhãn cũ (cổng chuyển)');
+  grp('9990000005','DA', 'Da E - có phiếu điều chỉnh chờ duyệt'); grp('9990000006','PU', 'PU F - đủ điều kiện chuyển');
+  grp('9990000007','VAI','Vải G - Case 7 cắt cuộn');          grp('9990000008','VAI','Vải H - FIFO cuộn qua 2 lô');
+  grp('9990000009','VAI','Vải I - trả liệu chế độ cuộn');     grp('9990000010','VAI','Vải J - liên xưởng chế độ cuộn');
+  grp('9990000011','VAI','Vải K - phiếu nhiều nhóm (cuộn)');  grp('9990000012','DA', 'Da L - phiếu nhiều nhóm (lô)');
+  grp('9990000013','VAI','Vải M - LOCK_QTY');                 grp('9990000014','VAI','Vải N - đối chiếu lệch');
+  grp('9990000015','PHU','Phụ liệu O - không có cut-off');    grp('9990000016','VAI','Vải P - tranh chấp lô');
+  grp('9990000017','VAI','Vải Q - tranh chấp cuộn');
+
+  -- ============ CUT-OFF ============
+  -- Kho LOT: VAI=N. Kho TROLL: VAI=Y (tham số). TGATE: cả 3 nhóm N. TMIX: VAI=Y, DA=N. TREC: VAI=N. Nhóm PHU: KHÔNG có dòng.
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TLOT',  'VAI', DATE '2026-12-01', 'N', c_user, d, d);
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TROLL', 'VAI', DATE '2026-12-01', c_relabel_roll_wh, c_user, d, d);
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TGATE', 'VAI', DATE '2026-12-01', 'N', c_user, d, d);
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TGATE', 'DA',  DATE '2026-12-01', 'N', c_user, d, d);
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TGATE', 'PU',  DATE '2026-12-01', 'N', c_user, d, d);
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TMIX',  'VAI', DATE '2026-12-01', 'Y', c_user, d, d);
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TMIX',  'DA',  DATE '2026-12-01', 'N', c_user, d, d);
+  INSERT INTO WMS_LABEL_CUTOFF VALUES (c_org, 'TREC',  'VAI', DATE '2026-12-01', 'N', c_user, d, d);
+
+  -- ======================================================================
+  -- A. CHẾ ĐỘ LÔ — FIFO theo ngày nhận ĐẦU (Case 2). Bẫy: BATCH_NO tăng dần KHÔNG trùng thứ tự ngày.
+  --    TST-B nhận 15/10 (cũ nhất) nhưng BATCH_NO lớn hơn TST-A nhận 20/11.
+  -- ======================================================================
+  lot('TLOT','9990000001','TST-B','A-01-01',520, DATE '2026-10-15');
+  lot('TLOT','9990000001','TST-A','A-02-01',300, DATE '2026-11-20');
+  pk('PK-TST-A1','TLOT','1','261','A1: cần 200 -> lấy từ TST-B (+1 dòng IS_DELETE=X phải bỏ qua)');
+  pd('PK-TST-A1',1,'9990000001',200); pd('PK-TST-A1',2,'9990000001',9999,0,NULL,NULL,'X');
+  pk('PK-TST-A2','TLOT','1','261','A2: cần 700 -> TST-B 520 + TST-A 180; có SO nên ghi WMS_ISSUE_SALEORDER');
+  pd('PK-TST-A2',1,'9990000001',700,0,'1000TST001','1100TST001');
+  pk('PK-TST-A3','TLOT','1','261','A3: cần 900 > tồn 820 -> CHẶN (thiếu tồn)');
+  pd('PK-TST-A3',1,'9990000001',900);
+  pk('PK-TST-A4','TLOT','1','301','A4: TRANS_TYPE 301 IS_OPEN=N -> báo lỗi');
+  pd('PK-TST-A4',1,'9990000001',100);
+  pk('PK-TST-A5','TLOT','1',NULL,'A5: TRANS_TYPE rỗng -> báo lỗi');
+  pd('PK-TST-A5',1,'9990000001',100);
+  pk('PK-TST-A6','TLOT','1','999','A6: TRANS_TYPE 999 không có trong T_WMS_TRANSCONFIG -> báo lỗi');
+  pd('PK-TST-A6',1,'9990000001',100);
+  pk('PK-TST-A7','TLOT','1','261','A7: đã phát một phần REQ 300, FINISH 100 -> số cần = 200');
+  pd('PK-TST-A7',1,'9990000001',300,100);
+
+  -- ======================================================================
+  -- B. CHẾ ĐỘ LÔ + cuộn đổi nhãn một phần — liên xưởng Z51 (Case 5).
+  --    L01: nhãn cũ 320. L02: 300 = nhãn cũ 120 + cuộn L02-R001 (60) + L02-R002 (120).
+  --    Phiếu 500 -> 320 (L01) + 120 (nhãn cũ L02) + 60 (cuộn L02-R001, hết -> ISSUED). Sổ không lệch.
+  -- ======================================================================
+  lot('TLOT','9990000002','L01','A-01-01',320, DATE '2026-10-15');
+  lot('TLOT','9990000002','L02','A-02-01',300, DATE '2026-11-20');
+  roll('B-L02-R001','TLOT','9990000002','L02','A-02-01', 60, 60, DATE '2026-11-20', 'AVAILABLE', NULL, 'RELABEL');
+  roll('B-L02-R002','TLOT','9990000002','L02','A-02-01',120,120, DATE '2026-11-20', 'AVAILABLE', NULL, 'RELABEL');
+  pk('PK-TST-B1','TLOT','1','Z51','B1: liên xưởng Z51 cần 500 (kho nhận 4002)');
+  pd('PK-TST-B1',1,'9990000002',500);
+
+  -- ======================================================================
+  -- C. CHẾ ĐỘ LÔ — trả liệu (Case 6): cộng vào lô gốc L01, KHÔNG tạo cuộn. Tồn L01 = 320 (đã phát 200 trước đó).
+  -- ======================================================================
+  lot('TLOT','9990000003','L01','A-01-01',320, DATE '2026-10-15');
+  pk('PK-TST-C0','TLOT','1','261','C0: phiếu lĩnh gốc đã phát 200 (lịch sử)'); pd('PK-TST-C0',1,'9990000003',200,200);
+  INSERT INTO WMS_ISSUE_M (ISSUE_NO, ORG_ID, STOC_NO, ISSUE_TYPE, ISSUE_DATE, SOURCE_NO, TRANS_TYPE, STATUS, INSERT_USER, INSERT_DATE, LAST_DATE, CREATE_TYPE)
+    VALUES ('OUTH-TST-C0', c_org, 'TLOT', 'A', d - 5, 'PK-TST-C0', '261', '7', c_user, d - 5, d - 5, 'B');
+  INSERT INTO WMS_ISSUE_D (ISSUE_NO, ISSUE_SEQ, ORG_ID, STOC_NO, SOURCE_NO, SOURCE_SEQ, ITEM_NO, PR_UNIT, BATCH_NO, LOCATION_CODE, OV_QTY, INSERT_DATE, LAST_DATE)
+    VALUES ('OUTH-TST-C0', 1, c_org, 'TLOT', 'PK-TST-C0', 1, '9990000003', 'YD', 'L01', 'A-01-01', 200, d - 5, d - 5);
+  pk('PK-TST-C1','TLOT','2','262','C1: trả 30 YD về lô L01 (đảo của 261)','PK-TST-C0');
+  pd('PK-TST-C1',1,'9990000003',30,0,NULL,NULL,NULL);
+
+  -- ======================================================================
+  -- D. CỔNG CHUYỂN CHẾ ĐỘ (kho TGATE, cả 3 nhóm RELABEL_DONE=N): chỉ NHÓM PU được đặt 'Y'.
+  --    VAI: lô G01 tồn 400 = cuộn 250 + nhãn cũ 150 -> CHẶN.  DA: nhãn cũ 0 nhưng có phiếu điều chỉnh chờ duyệt -> CHẶN.
+  --    PU: nhãn cũ 0, không phiếu chờ -> ĐƯỢC.
+  -- ======================================================================
+  lot('TGATE','9990000004','G01','A-01-01',400, DATE '2026-11-01');
+  roll('D-G01-R001','TGATE','9990000004','G01','A-01-01',150,150, DATE '2026-11-01', 'AVAILABLE', NULL, 'RELABEL');
+  roll('D-G01-R002','TGATE','9990000004','G01','A-01-01',100,100, DATE '2026-11-01', 'AVAILABLE', NULL, 'RELABEL');
+  lot('TGATE','9990000004','G02','A-02-01',200, DATE '2026-11-10');
+  roll('D-G02-R001','TGATE','9990000004','G02','A-02-01',120,120, DATE '2026-11-10', 'AVAILABLE', NULL, 'RELABEL');
+  roll('D-G02-R002','TGATE','9990000004','G02','A-02-01', 80, 80, DATE '2026-11-10', 'AVAILABLE', NULL, 'RELABEL');
+  lot('TGATE','9990000005','E01','A-01-01',100, DATE '2026-11-01');
+  roll('D-E01-R001','TGATE','9990000005','E01','A-01-01',100,100, DATE '2026-11-01', 'AVAILABLE', NULL, 'RELABEL');
+  INSERT INTO WMS_ADJUST_STOC_M (ADJUST_NO, ORG_ID, STOC_NO, TYPE, ADJUST_DATE, TRANS_TYPE, NOTE, STATUS, INSERT_USER, INSERT_DATE, LAST_USER, LAST_DATE)
+    VALUES ('ADJ-TST-01', c_org, 'TGATE', 'I', d, '309', 'Phiếu điều chỉnh CHỜ DUYỆT của mã 9990000005', '1', c_user, d, c_user, d);
+  INSERT INTO WMS_ADJUST_STOC_D (ADJUST_NO, ADJUST_SEQ, ORG_ID, STOC_NO, ITEM_NO1, BATCH_NO1, SHELF_NO1, ADJUST_QTY, INSERT_DATE, LAST_DATE)
+    VALUES ('ADJ-TST-01', '1', c_org, 'TGATE', '9990000005', 'E01', 'A-01-01', -5, d, d);
+  lot('TGATE','9990000006','F01','A-01-01',90, DATE '2026-11-01');
+  roll('D-F01-R001','TGATE','9990000006','F01','A-01-01',50,50, DATE '2026-11-01', 'AVAILABLE', NULL, 'RELABEL');
+  roll('D-F01-R002','TGATE','9990000006','F01','A-01-01',40,40, DATE '2026-11-01', 'AVAILABLE', NULL, 'RELABEL');
+
+  -- ======================================================================
+  -- E. CHẾ ĐỘ CUỘN — Case 7 + các ca quét lỗi (kho TROLL). Mã 9990000007.
+  --    Lô R7: 50 (nhận 01/11) + 60 (05/11) + 80 (01/12). Cần 100 -> nguyên 50, cắt 50 từ 60, nhãn B còn 10.
+  --    Lô R7X (không được chọn): cuộn LOCKED bởi task khác, BLOCKED, ở khu CUT, ISSUED, EMPTY.
+  -- ======================================================================
+  lot('TROLL','9990000007','R7','A-05-01',190, DATE '2026-11-01');
+  roll('E-R7-001','TROLL','9990000007','R7','A-05-01',50,50, DATE '2026-11-01');
+  roll('E-R7-002','TROLL','9990000007','R7','A-05-01',60,60, DATE '2026-11-05');
+  roll('E-R7-003','TROLL','9990000007','R7','A-05-01',80,80, DATE '2026-12-01');
+  lot('TROLL','9990000007','R7X','A-05-02',100, DATE '2026-11-02');
+  roll('E-R7X-LCK','TROLL','9990000007','R7X','A-05-02',40,40, DATE '2026-11-02', 'LOCKED',  NULL,    'SCM', 'TASK-TST-OTHER');
+  roll('E-R7X-BLK','TROLL','9990000007','R7X','A-05-02',25,25, DATE '2026-11-02', 'BLOCKED', NULL);
+  roll('E-R7X-CUT','TROLL','9990000007','R7X','A-05-02',35,35, DATE '2026-11-02', 'AVAILABLE','CUT');
+  roll('E-R7X-ISS','TROLL','9990000007','R7X','A-05-02',30, 0, DATE '2026-11-02', 'ISSUED');
+  roll('E-R7X-EMP','TROLL','9990000007','R7X','A-05-02',20, 0, DATE '2026-11-02', 'EMPTY');
+  INSERT INTO WMS_RCPT_LABLE VALUES ('OLD-TST-SCAN-01', 'RC-TST-07R7', 1, 9, 9, 190);  -- tem cũ để thử "quét tem cũ -> chặn"
+  pk('PK-TST-X9','TROLL','1','261','X9: phiếu khác đang giữ cuộn E-R7X-LCK'); pd('PK-TST-X9',1,'9990000007',40);
+  INSERT INTO WMS_PICK_TASK_M (TASK_NO, ORG_ID, STOC_NO, WAVE_NO, WAVE_TIME, ITEM_GROUP, ASSIGN_USER, STATUS, INSERT_USER, INSERT_DATE)
+    VALUES ('TASK-TST-OTHER', c_org, 'TROLL', 'WV-TST', d, 'VAI', c_user, '1', c_user, d);
+  INSERT INTO WMS_PICK_TASK_D (TASK_NO, TASK_SEQ, PICK_NO, PICK_SEQ, ITEM_NO, BATCH_NO, LOCATION_CODE, LABLE_ID, PLAN_QTY, CUT_FLAG, PICK_ORDER, STATUS, INSERT_DATE)
+    VALUES ('TASK-TST-OTHER', 1, 'PK-TST-X9', 1, '9990000007', 'R7X', 'A-05-02', 'E-R7X-LCK', 40, 'N', 1, '1', d);
+  pk('PK-TST-E1','TROLL','1','261','E1 (Case 7): cần 100 -> nguyên E-R7-001 (50) + cắt 50 từ E-R7-002, nhãn B còn 10'); pd('PK-TST-E1',1,'9990000007',100);
+  pk('PK-TST-E2','TROLL','1','261','E2: cần 190 -> 3 cuộn nguyên, không cắt');                                       pd('PK-TST-E2',1,'9990000007',190);
+  pk('PK-TST-E3','TROLL','1','261','E3: cần 400 > khả dụng 190 -> CHẶN thiếu tồn');                                   pd('PK-TST-E3',1,'9990000007',400);
+  pk('PK-TST-E4','TROLL','1','261','E4: cần 40 -> cắt 40 từ E-R7-001, nhãn B còn 10');                                 pd('PK-TST-E4',1,'9990000007',40);
+
+  -- ======================================================================
+  -- F. CHẾ ĐỘ CUỘN — FIFO theo RCPT_DATE xuyên 2 lô. Mã 9990000008.
+  --    Thứ tự: F02-R001 (20/10) -> F01-R001 (01/11) -> F01-R002 (05/11) -> F01-R003 (01/12).
+  --    Cần 100 -> F02-R001 70 nguyên + cắt 30 từ F01-R001 (còn 20). BATCH_NO tăng dần KHÔNG phải thứ tự FIFO.
+  -- ======================================================================
+  lot('TROLL','9990000008','F01','A-05-01',190, DATE '2026-11-01');
+  roll('F-F01-R001','TROLL','9990000008','F01','A-05-01',50,50, DATE '2026-11-01');
+  roll('F-F01-R002','TROLL','9990000008','F01','A-05-01',60,60, DATE '2026-11-05');
+  roll('F-F01-R003','TROLL','9990000008','F01','A-05-01',80,80, DATE '2026-12-01');
+  lot('TROLL','9990000008','F02','B-05-01',70, DATE '2026-10-20');
+  roll('F-F02-R001','TROLL','9990000008','F02','B-05-01',70,70, DATE '2026-10-20');
+  pk('PK-TST-F1','TROLL','1','261','F1: cần 100 -> F02-R001 (70) + cắt 30 từ F01-R001'); pd('PK-TST-F1',1,'9990000008',100);
+
+  -- ======================================================================
+  -- G. CHẾ ĐỘ CUỘN — trả liệu (Case 6 cuộn): tạo cuộn RETURN, giữ BATCH_NO + RCPT_DATE của lô gốc G01 (01/11) + putaway.
+  -- ======================================================================
+  lot('TROLL','9990000009','G01','A-05-01',130, DATE '2026-11-01');
+  roll('G-G01-R001','TROLL','9990000009','G01','A-05-01',90,90, DATE '2026-11-01');
+  roll('G-G01-R002','TROLL','9990000009','G01','A-05-01',40,40, DATE '2026-11-01');
+  pk('PK-TST-G1','TROLL','2','262','G1: trả 30 YD của lô G01 (đảo 261)'); pd('PK-TST-G1',1,'9990000009',30);
+
+  -- ======================================================================
+  -- H. CHẾ ĐỘ CUỘN — liên xưởng Z51: phiếu giao liệt kê LABLE_ID (3 cuộn x 60 = 180).
+  -- ======================================================================
+  lot('TROLL','9990000010','H01','A-05-01',180, DATE '2026-11-01');
+  roll('H-H01-R001','TROLL','9990000010','H01','A-05-01',60,60, DATE '2026-11-01');
+  roll('H-H01-R002','TROLL','9990000010','H01','A-05-01',60,60, DATE '2026-11-01');
+  roll('H-H01-R003','TROLL','9990000010','H01','A-05-01',60,60, DATE '2026-11-01');
+  pk('PK-TST-H1','TROLL','1','Z51','H1: liên xưởng Z51 cần 180 -> 3 cuộn nguyên, phiếu giao có LABLE_ID'); pd('PK-TST-H1',1,'9990000010',180);
+
+  -- ======================================================================
+  -- I. MỘT PHIẾU NHIỀU NHÓM (kho TMIX): dòng 1 mã VAI (chế độ CUỘN), dòng 2 mã DA (chế độ LÔ).
+  --    Dòng 1 cần 40: cuộn I-R001 (30) nguyên + cắt 10 từ I-R002 (50). Dòng 2 cần 40 từ lô D01 (100), LABLE_ID trống.
+  -- ======================================================================
+  lot('TMIX','9990000011','K01','A-05-01',80, DATE '2026-11-01');
+  roll('I-K01-R001','TMIX','9990000011','K01','A-05-01',30,30, DATE '2026-11-01');
+  roll('I-K01-R002','TMIX','9990000011','K01','A-05-01',50,50, DATE '2026-11-05');
+  lot('TMIX','9990000012','D01','A-02-01',100, DATE '2026-11-01');
+  pk('PK-TST-I1','TMIX','1','261','I1: 2 dòng, 2 nhóm vật tư, 2 chế độ khác nhau');
+  pd('PK-TST-I1',1,'9990000011',40); pd('PK-TST-I1',2,'9990000012',40);
+
+  -- ======================================================================
+  -- J. LOCK_QTY (chế độ lô): lô M01 tồn 200, đã giữ 150 -> khả dụng 50. J1 cần 100 -> thiếu (chặn / phát một phần nếu bật); J2 cần 50 -> đủ.
+  -- ======================================================================
+  lot('TLOT','9990000013','M01','A-01-01',200, DATE '2026-11-01', 150);
+  pk('PK-TST-J1','TLOT','1','261','J1: cần 100 > khả dụng 50 (tồn 200 - LOCK 150)'); pd('PK-TST-J1',1,'9990000013',100);
+  pk('PK-TST-J2','TLOT','1','261','J2: cần 50 = khả dụng');                           pd('PK-TST-J2',1,'9990000013',50);
+
+  -- ======================================================================
+  -- K. ĐỐI CHIẾU: lô Q01 tồn 100 nhưng cuộn 130 -> nhãn cũ = -30 (ĐỎ); lô Q02 tồn 200, cuộn 150 -> nhãn cũ 50 (bình thường).
+  --    Cũng dùng để thử tra cứu theo mã/lô/vị trí và % đã đổi nhãn (Σ cuộn / tồn lô).
+  -- ======================================================================
+  lot('TREC','9990000014','Q01','A-01-01',100, DATE '2026-11-01');
+  roll('K-Q01-R001','TREC','9990000014','Q01','A-01-01',70,70, DATE '2026-11-01','AVAILABLE',NULL,'RELABEL');
+  roll('K-Q01-R002','TREC','9990000014','Q01','A-01-01',60,60, DATE '2026-11-01','AVAILABLE',NULL,'RELABEL');
+  lot('TREC','9990000014','Q02','A-02-01',200, DATE '2026-11-10');
+  roll('K-Q02-R001','TREC','9990000014','Q02','A-02-01',150,150, DATE '2026-11-10','AVAILABLE',NULL,'RELABEL');
+
+  -- ======================================================================
+  -- L. Nhóm KHÔNG có cấu hình cut-off -> chế độ LÔ. Mã 9990000015 (nhóm PHU) ở kho TLOT.
+  -- ======================================================================
+  lot('TLOT','9990000015','P01','A-01-01',100, DATE '2026-11-01');
+  pk('PK-TST-L1','TLOT','1','261','L1: nhóm PHU không có WMS_LABEL_CUTOFF -> chế độ LÔ'); pd('PK-TST-L1',1,'9990000015',60);
+
+  -- ======================================================================
+  -- M/N. TRANH CHẤP: hai cửa sổ cùng phân bổ. Lô M01(100) / cuộn N-R001(100) chỉ đủ cho MỘT phiếu 100.
+  -- ======================================================================
+  lot('TLOT','9990000016','C01','A-01-01',100, DATE '2026-11-01');
+  pk('PK-TST-M1','TLOT','1','261','M1: cần 100 (tranh chấp với M2)'); pd('PK-TST-M1',1,'9990000016',100);
+  pk('PK-TST-M2','TLOT','1','261','M2: cần 100 (tranh chấp với M1)'); pd('PK-TST-M2',1,'9990000016',100);
+  lot('TROLL','9990000017','N01','A-05-01',100, DATE '2026-11-01');
+  roll('N-N01-R001','TROLL','9990000017','N01','A-05-01',100,100, DATE '2026-11-01');
+  pk('PK-TST-N1','TROLL','1','261','N1: cần 100 (tranh chấp với N2)'); pd('PK-TST-N1',1,'9990000017',100);
+  pk('PK-TST-N2','TROLL','1','261','N2: cần 100 (tranh chấp với N1)'); pd('PK-TST-N2',1,'9990000017',100);
+
+  -- ============ TỔNG HỢP TỒN LÔ -> TỒN THEO LÔ (WMS_STOC_BATCH) -> TỒN THEO MÃ (WMS_STOC_M) ============
+  INSERT INTO WMS_STOC_BATCH (ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, IN_QTY, OUT_QTY, STOC_QTY)
+    SELECT ORG_ID, STOC_NO, ITEM_NO, BATCH_NO, SUM(STOC_QTY), 0, SUM(STOC_QTY)
+      FROM WMS_STOC_LOCATION WHERE ITEM_NO LIKE '99900000%' GROUP BY ORG_ID, STOC_NO, ITEM_NO, BATCH_NO;
+  INSERT INTO WMS_STOC_M (ORG_ID, STOC_NO, ITEM_NO, IN_QTY, OUT_QTY, STOC_QTY)
+    SELECT ORG_ID, STOC_NO, ITEM_NO, SUM(STOC_QTY), 0, SUM(STOC_QTY)
+      FROM WMS_STOC_LOCATION WHERE ITEM_NO LIKE '99900000%' GROUP BY ORG_ID, STOC_NO, ITEM_NO;
+  -- C: tồn lô đã phát 200 trước đó -> IN 520 / OUT 200 (khớp phiếu xuất lịch sử OUTH-TST-C0)
+  UPDATE WMS_STOC_BATCH SET IN_QTY = 520, OUT_QTY = 200 WHERE ITEM_NO = '9990000003';
+  UPDATE WMS_STOC_M     SET IN_QTY = 520, OUT_QTY = 200 WHERE ITEM_NO = '9990000003';
+  COMMIT;
+  DBMS_OUTPUT.PUT_LINE('Da nap du lieu kiem thu (kho TLOT/TROLL/TGATE/TMIX/TREC, ma 9990000001..17).');
+END;
+/
+
+-- ---------- KIỂM TRA SAU KHI NẠP ----------
+PROMPT === 1. Tồn lô vs Σ cuộn (nhãn cũ = tồn - cuộn). Chỉ mã 9990000014 / lô Q01 được phép ÂM (cố ý) ===
+COL batch_no FOR A8
+COL shelf FOR A8
+SELECT NVL(s.ITEM_NO, l.ITEM_NO) item_no, NVL(s.BATCH_NO, l.BATCH_NO) batch_no, NVL(s.SHELF_NO, l.LOCATION_CODE) shelf,
+       NVL(s.STOC_QTY, 0) ton, NVL(l.q, 0) cuon, NVL(s.STOC_QTY, 0) - NVL(l.q, 0) nhan_cu
+  FROM (SELECT * FROM WMS_STOC_LOCATION WHERE ITEM_NO LIKE '99900000%') s
+  FULL OUTER JOIN (SELECT ITEM_NO, BATCH_NO, LOCATION_CODE, SUM(REMAIN_QTY) q FROM WMS_STOC_LABEL
+                    WHERE ITEM_NO LIKE '99900000%' AND STATUS IN ('AVAILABLE','LOCKED','BLOCKED')
+                    GROUP BY ITEM_NO, BATCH_NO, LOCATION_CODE) l
+    ON l.ITEM_NO = s.ITEM_NO AND l.BATCH_NO = s.BATCH_NO AND l.LOCATION_CODE = s.SHELF_NO
+ WHERE NVL(s.STOC_QTY, 0) - NVL(l.q, 0) < 0
+ ORDER BY 1, 2;
+PROMPT === 2. Tổng STOC_M = STOC_BATCH = STOC_LOCATION theo mã (kỳ vọng 0 dòng) ===
+SELECT l.ITEM_NO, l.q ton_loc, b.q ton_batch, m.q ton_m
+  FROM (SELECT ITEM_NO, SUM(STOC_QTY) q FROM WMS_STOC_LOCATION WHERE ITEM_NO LIKE '99900000%' GROUP BY ITEM_NO) l
+  JOIN (SELECT ITEM_NO, SUM(STOC_QTY) q FROM WMS_STOC_BATCH WHERE ITEM_NO LIKE '99900000%' GROUP BY ITEM_NO) b ON b.ITEM_NO = l.ITEM_NO
+  JOIN (SELECT ITEM_NO, SUM(STOC_QTY) q FROM WMS_STOC_M WHERE ITEM_NO LIKE '99900000%' GROUP BY ITEM_NO) m ON m.ITEM_NO = l.ITEM_NO
+ WHERE l.q <> b.q OR l.q <> m.q;
+PROMPT === 3. Số phiếu lĩnh / dòng / cuộn đã nạp ===
+SELECT (SELECT COUNT(*) FROM WMS_PICK_M WHERE PICK_NO LIKE '%-TST-%') pick_m,
+       (SELECT COUNT(*) FROM WMS_PICK_D WHERE PICK_NO LIKE '%-TST-%') pick_d,
+       (SELECT COUNT(*) FROM WMS_STOC_LABEL WHERE ITEM_NO LIKE '99900000%') cuon,
+       (SELECT COUNT(*) FROM WMS_STOC_LOCATION WHERE ITEM_NO LIKE '99900000%') lo_vitri FROM DUAL;
+
+
+-- Hết.
+EXIT

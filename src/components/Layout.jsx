@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { BarChart3, ClipboardCheck, FilePlus2, LayoutDashboard, PackageMinus, PackageSearch, Pencil, RefreshCcw, Truck, Warehouse } from 'lucide-react'
+import { BarChart3, ClipboardCheck, FilePlus2, LayoutDashboard, PackageMinus, PackageSearch, Pencil, RefreshCcw, Scissors, Truck, Warehouse } from 'lucide-react'
 import { DEMO_USERS, useDB } from '@/context/FakeDB'
 import { getPending } from '@/lib/domain'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ const NAV = [
   { to: '/issue', label: '4 · Phiếu xuất hàng', icon: PackageMinus },
   { to: '/vpp', label: 'VPP / hậu cần (OA)', icon: Pencil },
   { to: '/waste', label: 'Báo cáo hao hụt', icon: BarChart3 },
+  { to: '/rollsim', label: 'Mô phỏng phát theo cuộn', icon: Scissors },
 ]
 
 export default function Layout() {

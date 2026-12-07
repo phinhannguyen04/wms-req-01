@@ -1,4 +1,6 @@
 # Prompt: màn hình "Tạo phiếu lĩnh liệu nội bộ xưởng" — WinForms (.NET Framework)
+> **ĐÃ THAY ĐỔI HƯỚNG:** nhu cầu lãnh theo SO được lập + duyệt trên SAP rồi đồng bộ xuống `WMS_PICK_M/D` (STATUS 7). WMS **không còn form tạo phiếu lãnh**; prompt này không còn áp dụng, giữ lại để tham khảo. Màn thay thế là tra theo SO + phát liệu (xem `prompt-winform-pick-manage.md`).
+
 
 > Dán toàn bộ nội dung dưới đây cho AI/lập trình viên. Phạm vi: **chỉ làm giao diện** + dữ liệu mock trong bộ nhớ.
 

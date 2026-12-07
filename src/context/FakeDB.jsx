@@ -20,6 +20,9 @@ export function FakeDBProvider({ children }) {
   const [db, setDb] = useState(() => buildInitialDB())
   const [user, setUserState] = useState('APH_941')
   const [separation, setSepState] = useState(true) // bắt buộc tách người lập / duyệt / phát (giả định)
+  const [issueMode, setIssueModeState] = useState('LOT') // cách phát liệu: LOT = theo lô (hiện tại) · ROLL = theo cuộn
+  const modeRef = useRef('LOT')
+  const setIssueMode = (v) => { modeRef.current = v; setIssueModeState(v) }
   const userRef = useRef(user), sepRef = useRef(separation)
   const me = () => userRef.current
   const setUser = (u) => { userRef.current = u; setUserState(u) }
@@ -31,31 +34,58 @@ export function FakeDBProvider({ children }) {
   const addLog = (d, DOC_NO, DOC_TYPE, ACTION, NOTE = '', user = me(), LEVEL = 1) =>
     ({ ...d, APPROVAL_LOG: [...d.APPROVAL_LOG, { DOC_NO, DOC_TYPE, LEVEL, ACTION, ACTION_USER: user, ACTION_DATE: nowS(), NOTE }] })
 
-  /** Trừ tồn + ghi vết trước/sau; trả {db, trace} hoặc {error}. */
-  const deduct = (d, issue, lines) => {
+  /**
+   * Trừ tồn + ghi vết trước/sau; trả {db, trace, lines} hoặc {error}.
+   * LOT : chỉ trừ WMS_STOC_LOCATION (cơ chế hiện tại) — không biết cuộn nào bị lấy, LABLE_ID để trống.
+   * ROLL: trong từng lô/kệ lấy phần nhãn cũ trước, rồi cuộn AVAILABLE theo LABLE_ID; tách dòng phiếu theo cuộn.
+   */
+  const deduct = (d, issue, lines, mode = 'LOT') => {
     const trace = []
+    const outLines = []
     const stoc = d.STOC_LOCATION.map((r) => ({ ...r }))
+    const rolls = d.ROLLS.map((r) => ({ ...r }))
     for (const l of lines) {
       const r = stoc.find((x) => x.ORG_ID === issue.ORG_ID && x.STOC_NO === issue.STOC_NO && x.ITEM_NO === l.ITEM_NO && x.BATCH_NO === l.BATCH_NO && x.SHELF_NO === l.LOCATION_CODE)
-      if (!r) { trace.push({ ITEM_NO: l.ITEM_NO, BATCH_NO: l.BATCH_NO, SHELF_NO: l.LOCATION_CODE, before: null, after: null, qty: l.OV_QTY }); continue }
+      if (!r) { trace.push({ ITEM_NO: l.ITEM_NO, BATCH_NO: l.BATCH_NO, SHELF_NO: l.LOCATION_CODE, before: null, after: null, qty: l.OV_QTY }); outLines.push(l); continue }
       if (r.STOC_QTY < l.OV_QTY) return { error: `Không đủ tồn: ${l.ITEM_NO} / ${l.BATCH_NO} / ${l.LOCATION_CODE} (tồn ${r.STOC_QTY}, cần ${l.OV_QTY})` }
       const before = r.STOC_QTY
+      const mine = rolls.filter((x) => x.ORG_ID === r.ORG_ID && x.STOC_NO === r.STOC_NO && x.ITEM_NO === r.ITEM_NO && x.BATCH_NO === r.BATCH_NO && x.SHELF_NO === r.SHELF_NO)
+      const counted = () => round3(mine.filter((x) => ['AVAILABLE', 'LOCKED', 'BLOCKED'].includes(x.STATUS)).reduce((a, x) => a + x.REMAIN_QTY, 0))
+      const used = []
+      if (mode === 'ROLL' && mine.length) {
+        let need = l.OV_QTY
+        const oldTake = Math.min(need, Math.max(round3(r.STOC_QTY - counted()), 0))
+        if (oldTake > 0) { used.push({ qty: oldTake, lable: '', note: '' }); need = round3(need - oldTake) }
+        for (const x of mine.filter((y) => y.STATUS === 'AVAILABLE' && y.REMAIN_QTY > 0).sort((a, b) => a.LABLE_ID.localeCompare(b.LABLE_ID))) {
+          if (need <= 0) break
+          const take = Math.min(need, x.REMAIN_QTY)
+          const left = round3(x.REMAIN_QTY - take)
+          used.push({ qty: take, lable: x.LABLE_ID, note: left > 0 ? `cần cắt — cuộn còn ${left}` : '' })
+          x.REMAIN_QTY = left
+          x.STATUS = left === 0 ? 'ISSUED' : 'AVAILABLE'
+          if (left > 0) x.WORK_ZONE = 'CUT'
+          need = round3(need - take)
+        }
+        if (need > 0) return { error: `Cuộn + nhãn cũ không đủ cho ${l.ITEM_NO} / ${l.BATCH_NO} / ${l.LOCATION_CODE} (còn thiếu ${need}) — sổ cuộn lệch, cần đối chiếu.` }
+      } else used.push({ qty: l.OV_QTY, lable: '', note: '' })
+      used.forEach((u) => outLines.push({ ...l, OV_QTY: u.qty, LABLE_ID: u.lable, CUT_NOTE: u.note }))
       r.STOC_QTY = round3(r.STOC_QTY - l.OV_QTY)
       if (r.ITEM_LRPZ === 'Y') { r.STOC_QTY_L = round3(r.STOC_QTY / 2); r.STOC_QTY_R = round3(r.STOC_QTY / 2) }
       r.LAST_DATE = nowS()
-      trace.push({ ITEM_NO: l.ITEM_NO, BATCH_NO: l.BATCH_NO, SHELF_NO: l.LOCATION_CODE, before, after: r.STOC_QTY, qty: l.OV_QTY })
+      trace.push({ ITEM_NO: l.ITEM_NO, BATCH_NO: l.BATCH_NO, SHELF_NO: l.LOCATION_CODE, before, after: r.STOC_QTY, qty: l.OV_QTY, mode, hasRolls: mine.length > 0, oldAfter: round3(r.STOC_QTY - counted()), used })
     }
-    return { db: { ...d, STOC_LOCATION: stoc }, trace }
+    return { db: { ...d, STOC_LOCATION: stoc, ROLLS: rolls }, trace, lines: outLines.map((x, k) => ({ ...x, ISSUE_SEQ: k + 1 })) }
   }
 
-  const doExecute = (d, issueNo, who = me()) => {
+  const doExecute = (d, issueNo, who = me(), mode = modeRef.current) => {
     const issue = d.ISSUE_M.find((m) => m.ISSUE_NO === issueNo)
     const lines = d.ISSUE_D.filter((l) => l.ISSUE_NO === issueNo)
-    const res = deduct(d, issue, lines)
+    const res = deduct(d, issue, lines, mode)
     if (res.error) return { error: res.error }
     const t = nowS()
     const next = {
       ...res.db,
+      ISSUE_D: [...res.db.ISSUE_D.filter((l) => l.ISSUE_NO !== issueNo), ...res.lines],
       ISSUE_M: res.db.ISSUE_M.map((m) => (m.ISSUE_NO === issueNo ? { ...m, STATUS: '7', REVIEW_USER: m.REVIEW_USER || who, REVIEW_DATE: m.REVIEW_DATE || t, LAST_DATE: t, LAST_USER: me() } : m)),
       WMS_TO_SAP_LIST: [...res.db.WMS_TO_SAP_LIST.filter((x) => x.ISSUE_NO !== issueNo), { VOUCHER_NO: '', ISSUE_NO: issueNo, IS_SYNC: 'N', SAP_MESSAGE: '' }],
       issueTrace: { ...res.db.issueTrace, [issueNo]: res.trace },
@@ -65,38 +95,12 @@ export function FakeDBProvider({ children }) {
 
   const actions = useMemo(() => ({
     // ---------------- Màn 1: lĩnh liệu nội bộ ----------------
-    createPick({ header, lines, submit }) {
-      const d = get()
-      // kiểm tra lại B9 phía server (mô phỏng)
-      for (const l of lines) {
-        const over = overQtyOf(d.STORAGE_CFG, l.ITEM_NO)
-        const e = checkB9({ itemNo: l.ITEM_NO, sumFinish: l.FINISH_QTY, sumReq: l.REQ_QTY_BOM, itemQty: l.REQ_QTY, overQty: over })
-        if (e) return fail(e)
-      }
-      const no = nextNo('C1', d.PICK_M.map((m) => m.PICK_NO).filter((n) => n.startsWith('C1')))
-      const t = nowS()
-      const status = submit ? '5' : '1'
-      commit((x) => {
-        let n = {
-          ...x,
-          PICK_M: [{ PICK_NO: no, ORG_ID: '4001', STOC_NO: header.STOC_NO, PICK_TYPE: '1', DEPT_NO: header.DEPT_NO, COST_CENTER: header.COST_CENTER, TRANS_TYPE: header.TRANS_TYPE, REQ_DATE: header.REQ_DATE + ' 00:00', REMARK: header.REMARK, STATUS: status, VEND_NO: '', INSERT_USER: me(), INSERT_DATE: t, LAST_DATE: t, COL1: '', COL2: '', COL3: '', INTERFACE_NO: '', ORDER_NO: lines[0]?.PRODUCTION_ORDER || '', INNER_ORDER: '', _SO: header.SO, _INTERNAL: true }, ...x.PICK_M],
-          PICK_D: [...x.PICK_D, ...lines.map((l, k) => ({ PICK_NO: no, PICK_SEQ: 100001 + k, RESERVED_NO: '', RESERVED_SEQ: '', ITEM_NO: l.ITEM_NO, REQ_QTY: l.REQ_QTY, ALLOW_QTY: l.ALLOW_QTY, FINISH_QTY: 0, NOTE: '', INSERT_USER: me(), INSERT_DATE: t, LAST_DATE: t, COL3: l.COL3, COL4: l.COL4, COL5: l.COL5, TRANS_REASON: header.TRANS_REASON, PRODUCTION_ORDER: l.PRODUCTION_ORDER, IS_DELETE: '', SAP_SYNC_DATE: '', FALLBACK_QTY: 0 }))],
-        }
-        if (submit) n = addLog(n, no, 'PICK', 'SUBMIT')
-        return n
-      })
-      return ok({ no })
-    },
+    // Phiếu lãnh (WMS_PICK_M/D) do SAP lập, duyệt rồi đồng bộ xuống (ZMM033): WMS không tạo, không sửa nhu cầu — chỉ phát liệu và cộng dồn FINISH_QTY.
     /** Kho phát liệu theo phiếu lĩnh: áp B9 theo PICK_NO + ITEM_NO */
     issueFromPick(pickNo, qtyBySeq) {
       const d = get()
       const pk = d.PICK_M.find((m) => m.PICK_NO === pickNo)
       if (!pk || pk.STATUS !== '7') return fail('Chỉ phát liệu cho phiếu lĩnh STATUS 7.')
-      if (sepRef.current && pk._INTERNAL) {
-        const approver = d.APPROVAL_LOG.find((l) => l.DOC_NO === pickNo && l.ACTION === 'APPROVE')?.ACTION_USER
-        if (me() === pk.INSERT_USER) return fail(`Người phát không được trùng người lập (${pk.INSERT_USER}). Đổi người dùng ở sidebar.`)
-        if (me() === approver) return fail(`Người phát không được trùng người duyệt (${approver}). Đổi người dùng ở sidebar.`)
-      }
       const act = d.PICK_D.filter((x) => x.PICK_NO === pickNo && x.IS_DELETE !== 'X')
       const entries = Object.entries(qtyBySeq).filter(([, q]) => Number(q) > 0)
       if (!entries.length) return fail('Chưa nhập số lượng phát.')
@@ -131,11 +135,7 @@ export function FakeDBProvider({ children }) {
     // ---------------- duyệt dùng chung ----------------
     submitDoc(docType, no) {
       const d = get()
-      if (docType === 'PICK') {
-        const m = d.PICK_M.find((x) => x.PICK_NO === no)
-        if (m.STATUS !== '1') return fail('Chỉ gửi duyệt phiếu STATUS 1.')
-        commit((x) => addLog({ ...x, PICK_M: x.PICK_M.map((p) => (p.PICK_NO === no ? { ...p, STATUS: '5', LAST_DATE: nowS() } : p)) }, no, 'PICK', 'SUBMIT'))
-      } else if (docType === 'ISSUE') {
+      if (docType === 'ISSUE') {
         const m = d.ISSUE_M.find((x) => x.ISSUE_NO === no)
         if (m.STATUS !== '1') return fail('Chỉ gửi duyệt phiếu STATUS 1.')
         commit((x) => addLog({ ...x, ISSUE_M: x.ISSUE_M.map((p) => (p.ISSUE_NO === no ? { ...p, STATUS: '5', LAST_DATE: nowS() } : p)) }, no, 'ISSUE', 'SUBMIT'))
@@ -146,12 +146,7 @@ export function FakeDBProvider({ children }) {
     },
     approveDoc(docType, no) {
       const d = get()
-      if (docType === 'PICK') {
-        const m = d.PICK_M.find((x) => x.PICK_NO === no)
-        if (m?.STATUS !== '5') return fail('Phiếu không ở trạng thái chờ duyệt.')
-        if (sepRef.current && m._INTERNAL && m.INSERT_USER === me()) return fail(`Người duyệt không được trùng người lập (${m.INSERT_USER}). Đổi người dùng ở sidebar.`)
-        commit((x) => addLog({ ...x, PICK_M: x.PICK_M.map((p) => (p.PICK_NO === no ? { ...p, STATUS: '7', LAST_DATE: nowS() } : p)) }, no, 'PICK', 'APPROVE', '', me()))
-      } else if (docType === 'ISSUE') {
+      if (docType === 'ISSUE') {
         const m = d.ISSUE_M.find((x) => x.ISSUE_NO === no)
         if (m?.STATUS !== '5') return fail('Chỉ xem xét các đơn đặt hàng mới!')
         if (issueApproved(d, no)) return fail('Phiếu đã duyệt, đang chờ soạn hàng.')
@@ -351,5 +346,5 @@ export function FakeDBProvider({ children }) {
     resetAll() { const f = buildInitialDB(); ref.current = f; setDb(f) },
   }), [commit])
 
-  return <Ctx.Provider value={{ db, user, setUser, separation, setSeparation, ...actions }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ db, user, setUser, separation, setSeparation, issueMode, setIssueMode, ...actions }}>{children}</Ctx.Provider>
 }

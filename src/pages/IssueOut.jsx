@@ -8,6 +8,7 @@ import SlideOver from '@/components/SlideOver'
 import { StatusBadge, ProposalBadge } from '@/components/StatusBadge'
 import { Field, FilterSelect, KV } from '@/components/Field'
 import { PrintButton, QR } from '@/components/PrintQR'
+import IssueModeToggle from '@/components/IssueModeToggle'
 import { Button } from '@/components/ui/button'
 import { Input, Select, Textarea } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -97,23 +98,24 @@ function IssueDetail({ no, onClose }) {
 
       <h3 className="text-sm font-semibold">{step >= 4 && step !== 5 ? 'Tác vụ soạn hàng (WMS_ISSUE_D)' : 'Dòng phiếu (WMS_ISSUE_D)'}</h3>
       <Table>
-        <TableHeader><TableRow>{step === 4 && <TableHead className="w-8 no-print">Đã soạn</TableHead>}<TableHead>SEQ</TableHead><TableHead>ITEM_NO</TableHead><TableHead>BATCH_NO</TableHead><TableHead>LOCATION_CODE</TableHead><TableHead className="text-right">OV_QTY</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow>{step === 4 && <TableHead className="w-8 no-print">Đã soạn</TableHead>}<TableHead>SEQ</TableHead><TableHead>ITEM_NO</TableHead><TableHead>BATCH_NO</TableHead><TableHead>LOCATION_CODE</TableHead><TableHead>LABLE_ID</TableHead><TableHead className="text-right">OV_QTY</TableHead></TableRow></TableHeader>
         <TableBody>{lines.map((l) => (
           <TableRow key={l.ISSUE_SEQ}>
             {step === 4 && <TableCell className="no-print"><Checkbox checked={picked.has(l.ISSUE_SEQ)} onCheckedChange={(v) => setPicked((s) => { const n = new Set(s); v ? n.add(l.ISSUE_SEQ) : n.delete(l.ISSUE_SEQ); return n })} /></TableCell>}
             <TableCell className="num text-xs">{l.ISSUE_SEQ}</TableCell><TableCell><div className="num text-xs">{l.ITEM_NO}</div><div className="text-xs text-muted-foreground">{ITEM_BY_NO[l.ITEM_NO]?.ITEM_NAME}</div></TableCell>
-            <TableCell className="num text-xs">{l.BATCH_NO}</TableCell><TableCell className="num text-xs">{l.LOCATION_CODE}</TableCell><TableCell className="num text-right">{fmtQty(l.OV_QTY)}</TableCell>
+            <TableCell className="num text-xs">{l.BATCH_NO}</TableCell><TableCell className="num text-xs">{l.LOCATION_CODE}</TableCell><TableCell className="num text-xs">{l.LABLE_ID || <span className="font-sans text-muted-foreground">—</span>}{l.CUT_NOTE && <span className="ml-1 font-sans text-amber-700">✂ {l.CUT_NOTE}</span>}</TableCell><TableCell className="num text-right">{fmtQty(l.OV_QTY)}</TableCell>
           </TableRow>))}</TableBody>
       </Table>
 
       {trace && (
         <div><h3 className="mb-1 text-sm font-semibold">Tồn kho trước / sau khi xuất (WMS_STOC_LOCATION.STOC_QTY)</h3>
-          <Table><TableHeader><TableRow><TableHead>ITEM_NO</TableHead><TableHead>BATCH · SHELF</TableHead><TableHead className="text-right">Trước</TableHead><TableHead className="text-right">Xuất</TableHead><TableHead className="text-right">Sau</TableHead></TableRow></TableHeader>
-            <TableBody>{trace.map((t, i) => <TableRow key={i}><TableCell className="num text-xs">{t.ITEM_NO}</TableCell><TableCell className="num text-xs">{t.BATCH_NO} · {t.SHELF_NO}</TableCell><TableCell className="num text-right">{t.before == null ? '—' : fmtQty(t.before)}</TableCell><TableCell className="num text-right text-red-600">−{fmtQty(t.qty)}</TableCell><TableCell className="num text-right font-semibold">{t.after == null ? '—' : fmtQty(t.after)}</TableCell></TableRow>)}</TableBody></Table></div>)}
+          <Table><TableHeader><TableRow><TableHead>ITEM_NO</TableHead><TableHead>BATCH · SHELF</TableHead><TableHead className="text-right">Trước</TableHead><TableHead className="text-right">Xuất</TableHead><TableHead className="text-right">Sau</TableHead><TableHead>Sổ cuộn</TableHead></TableRow></TableHeader>
+            <TableBody>{trace.map((t, i) => <TableRow key={i}><TableCell className="num text-xs">{t.ITEM_NO}</TableCell><TableCell className="num text-xs">{t.BATCH_NO} · {t.SHELF_NO}</TableCell><TableCell className="num text-right">{t.before == null ? '—' : fmtQty(t.before)}</TableCell><TableCell className="num text-right text-red-600">−{fmtQty(t.qty)}</TableCell><TableCell className="num text-right font-semibold">{t.after == null ? '—' : fmtQty(t.after)}</TableCell><TableCell className="text-xs">{!t.hasRolls ? <span className="text-muted-foreground">lô chưa chia cuộn</span> : t.oldAfter < 0 ? <span className="rounded bg-red-100 px-1 font-semibold text-red-700">LỆCH: nhãn cũ {fmtQty(t.oldAfter)} (phát theo lô nhưng lô đã có cuộn)</span> : <span className="text-emerald-700">khớp · nhãn cũ còn {fmtQty(t.oldAfter)}</span>}</TableCell></TableRow>)}</TableBody></Table></div>)}
 
       {logs.length > 0 && <div><h3 className="mb-1 text-sm font-semibold">Nhật ký duyệt <ProposalBadge>WMS_APPROVAL_LOG</ProposalBadge></h3>{logs.map((l, i) => <div key={i} className="num text-xs text-muted-foreground">{l.ACTION_DATE} · {l.ACTION} · {l.ACTION_USER}{l.NOTE && ` · ${l.NOTE}`}</div>)}</div>}
       {m.STATUS === '7' && <div className="flex items-center gap-2 text-sm">Đồng bộ SAP: {m.VOUCHER_NO ? <><span className="num">{m.VOUCHER_NO}</span><StatusBadge type="SYNC" code={sap?.IS_SYNC || 'S'} /></> : <Badge variant="warning">VOUCHER_NO rỗng — chưa lên SAP</Badge>}</div>}
 
+      {step === 4 && <IssueModeToggle />}
       <div className="no-print mt-auto flex flex-wrap justify-end gap-2 border-t pt-3">
         <PrintButton />
         {step === 2 && <Button onClick={() => report(dbc.validIssue(no), 'Đã gửi duyệt (STATUS 5)')}>Hợp lệ → gửi duyệt</Button>}

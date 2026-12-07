@@ -1,4 +1,6 @@
 # Prompt: màn hình "Quản lý phiếu lĩnh liệu nội bộ" — WinForms (.NET Framework)
+> **Cập nhật:** phiếu lãnh do SAP lập/duyệt và đồng bộ xuống (STATUS 7). Bỏ mọi nút/logic Gửi duyệt, Duyệt, Từ chối, Sửa/Xóa nháp và trạng thái 1/5 của phiếu lãnh; phiếu chỉ đọc, kho tra theo SO/bộ phận, xem tồn kho từng dòng và phát liệu. Không còn phụ thuộc `frmPickNew`.
+
 
 > Dán toàn bộ nội dung dưới đây cho AI/lập trình viên. Làm **tiếp** trong cùng project với màn hình tạo phiếu (`prompt-winform-pick-new.md`). Phạm vi: **chỉ giao diện** + dữ liệu mock trong bộ nhớ.
 
